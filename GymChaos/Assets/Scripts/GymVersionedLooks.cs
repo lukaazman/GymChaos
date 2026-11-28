@@ -141,7 +141,7 @@ public static class GymVersionedLooks
         return true;
     }
 
-    /// <summary>Talking to somebody unlocks that person's POTATO body.</summary>
+    /// <summary>Unlocks a member's POTATO body after its gameplay requirement.</summary>
     public static bool UnlockMember(string key)
     {
         GymCharacterSave save = Save;
@@ -160,7 +160,7 @@ public static class GymVersionedLooks
         string key = speakerKey.ToLowerInvariant();
         if (key == "homelessguy" || key == "homeless") key = "hank";
         if (key == "fixer" || key == "jollydog") key = "larry";
-        if (Array.IndexOf(MemberKeys, key) < 0) return;
+        if (key == "policeman" || key == "larry" || Array.IndexOf(MemberKeys, key) < 0) return;
         UnlockMember(key);
     }
 

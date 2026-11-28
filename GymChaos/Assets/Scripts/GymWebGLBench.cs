@@ -58,6 +58,11 @@ public sealed class GymWebGLBench : MonoBehaviour
             yield return RaceSmoke(player);
             yield break;
         }
+        if (Application.absoluteURL.Contains("goku=1"))
+        {
+            yield return GokuAuraSmoke(player);
+            yield break;
+        }
 
         Vector3 gym = GymDoorway.Instance.InteriorPoint + Vector3.left * 8f;
         Vector3 parking = new Vector3(GymOutdoorBuilder.ParkingBounds.max.x - 2f,
@@ -106,6 +111,59 @@ public sealed class GymWebGLBench : MonoBehaviour
                 $"avgMs={average:F1} p95Ms={p95:F1} frames={frames.Count}");
         }
         Debug.Log("GYMCHAOS_WEBGL_BENCH_DONE");
+    }
+
+    private static IEnumerator GokuAuraSmoke(PlayerMovement player)
+    {
+        EnemyFighter goku = null;
+        foreach (EnemyFighter fighter in FindObjectsByType<EnemyFighter>(
+                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (fighter.Identity != BodybuilderIdentity.Goku) continue;
+            goku = fighter;
+            break;
+        }
+        Renderer floor = GameObject.Find("Rubber Floor")?.GetComponent<Renderer>();
+        Camera source = Camera.main;
+        if (goku == null || floor == null || source == null)
+        {
+            Debug.LogError($"GYMCHAOS_WEBGL_BENCH_FAILED Goku aura setup " +
+                $"goku={goku != null} floor={floor != null} camera={source != null}");
+            yield break;
+        }
+
+        Bounds bounds = floor.bounds;
+        Vector3 stand = new Vector3(bounds.min.x + 2f, bounds.max.y, bounds.center.z);
+        Vector3 look = stand + Vector3.up * 1.4f;
+        Vector3 offset = Vector3.right * 4.9f;
+        GymVisitorDirector visitors = FindAnyObjectByType<GymVisitorDirector>();
+        if (visitors != null) visitors.enabled = false;
+        goku.gameObject.SetActive(true);
+        player.SetCinematicLock(true);
+        player.transform.position = stand + offset + Vector3.up * 1.08f;
+        goku.BecomeAggressive(player);
+        goku.TakeMeleeHit(Vector3.zero, 1f, 15f);
+        goku.SetVisitorSpawnPose(stand, Quaternion.LookRotation(Vector3.right), true);
+        Camera capture = new GameObject("Goku Aura WebGL Camera").AddComponent<Camera>();
+        capture.CopyFrom(source);
+        capture.depth = source.depth + 1f;
+        capture.fieldOfView = 48f;
+        capture.transform.SetPositionAndRotation(look + offset, Quaternion.LookRotation(-offset));
+
+        GokuAura aura = goku.GetComponent<GokuAura>();
+        float deadline = Time.realtimeSinceStartup + 12f;
+        while (aura != null && aura.CurrentBlend < 0.7f && Time.realtimeSinceStartup < deadline)
+        {
+            yield return null;
+        }
+        if (aura == null || !aura.IsShowing || aura.CurrentBlend < 0.7f)
+        {
+            Debug.LogError($"GYMCHAOS_WEBGL_BENCH_FAILED Goku aura blend={(aura != null ? aura.CurrentBlend : 0f):F2} " +
+                $"hunting={goku.HasGokuCombatAura} target={goku.CurrentTarget}");
+            yield break;
+        }
+        Debug.Log("GYMCHAOS_WEBGL_GOKU_AURA_OK");
+        Debug.Log("GYMCHAOS_WEBGL_BENCH_DONE goku=1");
     }
 
     // ?race=1: start the race from the sign like the player does (player

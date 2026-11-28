@@ -25,6 +25,8 @@ public sealed class GymRaceAIDriver : MonoBehaviour
     private const float StuckSpeed = 1.6f;
     private const float StuckSeconds = 1.2f;
     private const float ReverseSeconds = 0.9f;
+    private const float RecoverySeconds = 1.5f;
+    private const float CornerBraking = 17f;
 
     private GymRaceRacer racer;
     private GymRaceKart kart;
@@ -32,6 +34,8 @@ public sealed class GymRaceAIDriver : MonoBehaviour
     private float wobble;
     private float stuckTimer;
     private float reverseUntil = -1f;
+    private float centerUntil = -1f;
+    private float reverseSteer;
     private float lastRaceTime;
 
     private void Awake()
@@ -52,6 +56,7 @@ public sealed class GymRaceAIDriver : MonoBehaviour
         if (raceTime < lastRaceTime)
         {
             reverseUntil = -1f;
+            centerUntil = -1f;
             stuckTimer = 0f;
         }
         lastRaceTime = raceTime;
@@ -61,17 +66,29 @@ public sealed class GymRaceAIDriver : MonoBehaviour
         float speed = Mathf.Max(kart.ForwardSpeed, 0f);
         Vector3 position = kart.Body.position;
 
-        // Look-ahead target with the personal lane (narrowed where the road is).
-        float lookAhead = 7f + speed * 0.45f;
-        Vector3 target = TargetPoint(path, s + lookAhead, out float halfWidth, out bool switchedToMain);
-        float lane = Mathf.Clamp(LaneOffset + Mathf.Sin(raceTime * 0.35f + wobble) * 0.6f, -halfWidth + 1.6f, halfWidth - 1.6f);
-        Vector3 right = PathRight(path, s + lookAhead, switchedToMain);
-        target += right * lane;
-        target += AvoidOffset(position, right);
+        float near = RouteCurvature(path, s, 14f);
+        float turn = Mathf.InverseLerp(1f / 50f, 1f / 18f, near);
+        float lookAhead = Mathf.Lerp(7f + speed * 0.30f, 5f + speed * 0.12f, turn);
+        GymRaceTrackPath targetPath = path;
+        float targetDistance = s + lookAhead;
+        ResolveRoute(ref targetPath, ref targetDistance);
+        targetPath.Sample(targetDistance, out Vector3 target, out _, out Vector3 right, out float halfWidth);
+        right.y = 0f;
+        right.Normalize();
+        if (raceTime >= centerUntil)
+        {
+            Vector2 half = kart.FootprintHalfExtents;
+            float yaw = Mathf.Abs(Vector3.Dot(kart.Heading, right));
+            float bodyWidth = half.x * Mathf.Sqrt(1f - Mathf.Min(1f, yaw * yaw)) + half.y * yaw;
+            float room = Mathf.Max(0f, halfWidth - bodyWidth - 0.55f);
+            float lane = (LaneOffset + Mathf.Sin(raceTime * 0.35f + wobble) * 0.6f) * (1f - turn * 0.45f);
+            lane += AvoidOffset(position, right);
+            target += right * Mathf.Clamp(lane, -room, room);
+        }
 
         Vector3 to = Vector3.ProjectOnPlane(target - position, Vector3.up);
         float angle = Vector3.SignedAngle(kart.Heading, to, Vector3.up);
-        input.Steer = Mathf.Clamp(angle / 28f, -1f, 1f);
+        input.Steer = Mathf.Clamp(angle / 20f, -1f, 1f);
 
         // Wedged in a corner (a wall, a rival, the cheek of a kerb): back out
         // steering the other way instead of grinding there for the race.
@@ -79,17 +96,22 @@ public sealed class GymRaceAIDriver : MonoBehaviour
         {
             input.Throttle = 0f;
             input.Brake = 1f;
-            input.Steer = angle >= 0f ? -1f : 1f;
+            input.Steer = reverseSteer;
             return input;
         }
         // A spun-out kart is slow on purpose: it is not wedged.
-        if (Mathf.Abs(kart.ForwardSpeed) < StuckSpeed && raceTime > LaunchSeconds + 1f && kart.SpinTime <= 0f)
+        if (kart.Speed < StuckSpeed && kart.Grounded && raceTime > LaunchSeconds + 1f && kart.SpinTime <= 0f)
         {
             stuckTimer += Time.deltaTime;
             if (stuckTimer >= StuckSeconds)
             {
                 stuckTimer = 0f;
                 reverseUntil = raceTime + ReverseSeconds;
+                centerUntil = reverseUntil + RecoverySeconds;
+                reverseSteer = angle >= 0f ? -1f : 1f;
+                input.Steer = reverseSteer;
+                input.Brake = 1f;
+                return input;
             }
         }
         else
@@ -106,33 +128,35 @@ public sealed class GymRaceAIDriver : MonoBehaviour
             return input;
         }
 
-        // Speed limit from the tightest curvature over the next stretch.
-        float curvature = MaxCurvature(path, s + 4f, 10f + speed * 1.1f);
-        float cornerSpeed = curvature > 1e-4f ? Mathf.Sqrt(LateralGrip * Skill / curvature) : 999f;
-        float limit = Mathf.Min(kart.CurrentMaxSpeed > 0f ? kart.CurrentMaxSpeed : kart.KartStats.TopSpeed, cornerSpeed);
-        if (speed > limit + 1.5f)
+        float top = kart.CurrentMaxSpeed > 0f ? kart.CurrentMaxSpeed : kart.KartStats.TopSpeed;
+        float limit = ApproachSpeed(path, s, speed, top);
+        if (Mathf.Abs(angle) > 55f)
+        {
+            limit = Mathf.Min(limit, 7f);
+        }
+        if (speed > limit + 1f)
         {
             input.Brake = Mathf.Clamp01((speed - limit) / 6f);
         }
         else
         {
-            input.Throttle = speed < limit ? 1f : 0.4f;
+            input.Throttle = Mathf.Clamp01(limit / top);
         }
 
         // Drift through sharp corners at speed.
-        float near = MaxCurvature(path, s + 2f, 14f);
-        if (AllowDrift && near > 1f / 30f && speed > 13f && Mathf.Abs(input.Steer) > 0.35f)
+        if (AllowDrift && near > 1f / 30f && speed > 13f && speed <= limit + 0.5f &&
+            Mathf.Abs(angle) >= 7f && Mathf.Abs(angle) < 36f && raceTime >= centerUntil)
         {
             input.DriftHeld = true;
-            input.Brake = 0f;
-            input.Throttle = 1f;
         }
-        else if (kart.IsDrifting && near > 1f / 45f)
+        else if (kart.IsDrifting && near > 1f / 45f && speed <= limit + 1f &&
+            Mathf.Abs(angle) < 36f && input.Steer * kart.DriftDirection >= -0.15f && raceTime >= centerUntil)
         {
             input.DriftHeld = true;
         }
 
-        if (AllowBoost && kart.BoostMeter >= 1f && MaxCurvature(path, s, 45f) < 1f / 70f)
+        if (AllowBoost && kart.BoostMeter >= 1f && Mathf.Abs(angle) < 9f && raceTime >= centerUntil &&
+            RouteCurvature(path, s, 55f + speed * 0.5f) < 1f / 70f)
         {
             input.BoostPressed = true;
         }
@@ -150,50 +174,70 @@ public sealed class GymRaceAIDriver : MonoBehaviour
         racer.PreferShortcut = ShortcutChoice < 0 ? Random.value < 0.5f : ShortcutChoice == 1;
     }
 
-    /// <summary>Point on the route the racer will take, following the shortcut if it prefers it.</summary>
-    private Vector3 TargetPoint(GymRaceTrackPath path, float s, out float halfWidth, out bool switchedToMain)
+    /// <summary>Resolves all aim and braking samples along the driver's chosen branch.</summary>
+    private void ResolveRoute(ref GymRaceTrackPath path, ref float s)
     {
-        switchedToMain = false;
         GymRaceTrackPath main = GymRaceTrackLayout.Main;
         GymRaceTrackPath shortcut = GymRaceTrackLayout.Shortcut;
         if (path == shortcut && s > shortcut.Length)
         {
-            switchedToMain = true;
-            float onMain = GymRaceTrackLayout.ShortcutMergeDistance + (s - shortcut.Length);
-            main.Sample(onMain, out Vector3 p, out _, out _, out halfWidth);
-            return p;
+            path = main;
+            s = GymRaceTrackLayout.ShortcutMergeDistance + s - shortcut.Length;
+            return;
         }
         if (path == main && racer.PreferShortcut)
         {
             float fork = GymRaceTrackLayout.ShortcutForkDistance;
             float past = main.WrapDistance(s - fork);
-            bool nearFork = main.WrapDistance(fork - racer.BranchDistance) < 50f ||
+            bool nearFork = main.WrapDistance(fork - racer.BranchDistance) < 90f ||
                 main.WrapDistance(racer.BranchDistance - fork) < 30f;
-            if (nearFork && past < 60f)
+            if (nearFork && past < shortcut.Length)
             {
-                shortcut.Sample(past, out Vector3 p, out _, out _, out halfWidth);
-                return p;
+                path = shortcut;
+                s = past;
             }
         }
-        path.Sample(s, out Vector3 point, out _, out _, out halfWidth);
-        return point;
     }
 
-    private Vector3 PathRight(GymRaceTrackPath path, float s, bool switchedToMain)
+    /// <summary>Uses only the braking needed to reach each bend at a controllable speed.</summary>
+    private float ApproachSpeed(GymRaceTrackPath path, float s, float speed, float top)
     {
-        if (switchedToMain)
+        float limit = top;
+        float yawRate = kart.KartStats.Handling * Mathf.Deg2Rad * 0.81f;
+        float horizon = Mathf.Clamp(speed * speed / (2f * CornerBraking) + 8f, 14f, 48f);
+        for (float ahead = 2f; ahead <= horizon; ahead += 3f)
         {
-            path = GymRaceTrackLayout.Main;
-            s = GymRaceTrackLayout.ShortcutMergeDistance + (s - GymRaceTrackLayout.Shortcut.Length);
+            float curve = CurvatureOnRoute(path, s + ahead);
+            if (curve < 1e-4f) continue;
+            float corner = Mathf.Min(Mathf.Sqrt(LateralGrip * Skill / curve), yawRate / curve);
+            float approach = Mathf.Sqrt(corner * corner + 2f * CornerBraking * Mathf.Max(0f, ahead - 5f));
+            limit = Mathf.Min(limit, approach);
         }
-        path.Sample(s, out _, out _, out Vector3 right, out _);
-        right.y = 0f;
-        return right.normalized;
+        return limit;
     }
 
-    private Vector3 AvoidOffset(Vector3 position, Vector3 right)
+    /// <summary>Finds the highest curvature ahead, including a branch transition if present.</summary>
+    private float RouteCurvature(GymRaceTrackPath path, float start, float length)
     {
-        Vector3 offset = Vector3.zero;
+        float max = 0f;
+        for (float ahead = 0f; ahead <= length; ahead += 3f)
+        {
+            max = Mathf.Max(max, CurvatureOnRoute(path, start + ahead));
+        }
+        return max;
+    }
+
+    /// <summary>Measures the bend at one point on the selected route.</summary>
+    private float CurvatureOnRoute(GymRaceTrackPath path, float distance)
+    {
+        ResolveRoute(ref path, ref distance);
+        return GymRaceTrackBuilder.Curvature(path, path.IndexAtDistance(distance));
+    }
+
+    /// <summary>Returns the desired lateral offset away from nearby traffic on the same deck.</summary>
+    private float AvoidOffset(Vector3 position, Vector3 right)
+    {
+        float offset = 0f;
         for (int i = 0; i < GymRaceKart.All.Count; i++)
         {
             GymRaceKart other = GymRaceKart.All[i];
@@ -210,7 +254,7 @@ public sealed class GymRaceAIDriver : MonoBehaviour
             }
             // Aggressive drivers lean into the other kart instead.
             float push = (3.2f - Mathf.Abs(side)) * (side >= 0f ? -1f : 1f);
-            offset += right * push * (1f - Aggression * 1.6f) * 0.8f;
+            offset += push * (1f - Aggression * 1.6f) * 0.8f;
         }
         return offset;
     }

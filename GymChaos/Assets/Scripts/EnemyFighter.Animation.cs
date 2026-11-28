@@ -248,6 +248,7 @@ public partial class EnemyFighter
     // takes off into the chase flight pose (same lift, clip and aura) while
     // the kart steers him round the track.
     private bool raceFlight;
+    internal bool IsGokuRaceFlightActive => raceFlight;
     private Vector3 RaceFlightLift => raceFlight ? Vector3.up * (GokuFlightHeight * GokuFlightAuraBlend) : Vector3.zero;
 
     /// <summary>Takes off from the race anchor set by <see cref="BeginVisitorVehicleRide"/>.</summary>
@@ -497,7 +498,7 @@ public partial class EnemyFighter
     // reaches the floor, so benches, plates and dumbbells stopped a flight
     // that clears them.
     private const float GokuFlightProbeHeight = 1.27f;
-    private const float GokuFlightTurnRate = 420f;
+    private const float GokuFlightTurnRate = 420f * GokuFreeFlightBoost;
     private const float GokuFlightDirectLookahead = 5f;
     private const float GokuFlightRouteRebuildInterval = 0.75f;
     private const float GokuFlightProbeRadius = 0.4f * ExternalRiggedCharacterVisual.GokuSizeMultiplier;
@@ -573,8 +574,6 @@ public partial class EnemyFighter
         }
         body.constraints = flying
             ? RigidbodyConstraints.FreezeRotation
-            : RigidbodyConstraints.FreezePositionY |
-              RigidbodyConstraints.FreezeRotationX |
-              RigidbodyConstraints.FreezeRotationZ;
+            : GroundedBodyConstraints;
     }
 }

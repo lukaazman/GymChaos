@@ -38,7 +38,8 @@ public sealed class MixamoScanRetargetAnimator : MonoBehaviour
         GunShooting,
         Flying,
         Celebration,
-        Downed
+        Downed,
+        Charging
     }
 
     private BodybuilderEnemyVisual.Rig rig;
@@ -48,6 +49,8 @@ public sealed class MixamoScanRetargetAnimator : MonoBehaviour
     private AnimationClip punchClip;
     private AnimationClip idleClip;
     private AnimationClip flyClip;
+    private AnimationClip chargingClip;
+    private GokuAura gokuAura;
     private AnimationClip celebrationClip;
     private AnimationClip authoredWalkingClip;
     private AnimationClip authoredRunningClip;
@@ -171,6 +174,8 @@ public sealed class MixamoScanRetargetAnimator : MonoBehaviour
     public string CurrentAnimationClipName => GetClipNameForMarker(lastAnimationMarker);
     public bool IsPunchComplete => attackTime >= PunchDuration;
     public bool IsPunching => attackTime >= 0f && attackTime < PunchDuration;
+    internal bool IsAuraCharging => chargingClip != null && gokuAura != null &&
+        gokuAura.ChargeTime < chargingClip.length;
     public MotionState CurrentState => lastMotionState;
     public bool IsWorkoutPoseLocked => workoutPoseLocked;
     public bool IsUsingRunningClip => useRunningClip;
@@ -244,6 +249,9 @@ public sealed class MixamoScanRetargetAnimator : MonoBehaviour
         lastAnimationMarkerBranch = null;
 
         string resourcePath = ResourcePath(identity);
+        chargingClip = identity == BodybuilderIdentity.Goku
+            ? Resources.Load<AnimationClip>(resourcePath.Replace("_authored", "_charging"))
+            : null;
         bool policeSet = identity == BodybuilderIdentity.Policeman;
         // The policeman has a deliberately small authored set: running,
         // punch_combo, celebration variants and the two firearm actions.
@@ -539,11 +547,17 @@ public sealed class MixamoScanRetargetAnimator : MonoBehaviour
     // knee in its current bend plane and the foot's world rotation.
     private static void SolveLegToHeight(Transform thigh, Transform shin, Transform foot, float targetY)
     {
+        Vector3 target = foot.position;
+        target.y = targetY;
+        SolveLeg(thigh, shin, foot, target);
+    }
+
+    internal static void SolveLeg(Transform thigh, Transform shin, Transform foot, Vector3 target)
+    {
         Quaternion footRotation = foot.rotation;
         Vector3 hip = thigh.position;
         Vector3 knee = shin.position;
         Vector3 ankle = foot.position;
-        Vector3 target = new Vector3(ankle.x, targetY, ankle.z);
         float upper = Vector3.Distance(hip, knee);
         float lower = Vector3.Distance(knee, ankle);
         Vector3 toTarget = target - hip;
@@ -761,7 +775,7 @@ public sealed class MixamoScanRetargetAnimator : MonoBehaviour
         RestoreGroundPose();
         AnimationClip[] grounded =
         {
-            authoredWalkingClip, authoredRunningClip,
+            authoredWalkingClip, authoredRunningClip, chargingClip,
             GetVariant(idleVariants, 0), GetVariant(idleVariants, 1), GetVariant(idleVariants, 2),
             authoredPunchClip,
             GetVariant(celebrationVariants, 0), GetVariant(celebrationVariants, 1),
@@ -1350,6 +1364,11 @@ public sealed class MixamoScanRetargetAnimator : MonoBehaviour
     private static readonly Unity.Profiling.ProfilerMarker LateUpdateMarker =
         new Unity.Profiling.ProfilerMarker("GymChaos.Late.MixamoScanRetargetAnimator");
 
+    private void Start()
+    {
+        if (chargingClip != null) gokuAura = GetComponent<GokuAura>();
+    }
+
     private void LateUpdate()
     {
         using (LateUpdateMarker.Auto()) LateUpdateBody();
@@ -1362,6 +1381,7 @@ public sealed class MixamoScanRetargetAnimator : MonoBehaviour
     private bool SkipFarPoseOnWebGl()
     {
         if (Application.platform != RuntimePlatform.WebGLPlayer || attackTime >= 0f || workoutPoseLocked ||
+            IsAuraCharging ||
             vehiclePose != VehiclePose.None || IsNimbusStanceActive || flying || downed || celebrating)
         {
             return false;
@@ -1493,6 +1513,15 @@ public sealed class MixamoScanRetargetAnimator : MonoBehaviour
             PreparePoseTransition(celebrationClip, "celebration");
             EmitAnimationMarker(MotionState.Celebration, celebrationClip, "celebration");
             SampleDirectLoop(celebrationClip, Time.time);
+            return;
+        }
+
+        if (IsAuraCharging && attackTime < 0f)
+        {
+            lastMotionState = MotionState.Charging;
+            PreparePoseTransition(chargingClip, "charging");
+            EmitAnimationMarker(MotionState.Charging, chargingClip, "charging");
+            SampleDirectNormalized(chargingClip, gokuAura.ChargeTime / chargingClip.length);
             return;
         }
 

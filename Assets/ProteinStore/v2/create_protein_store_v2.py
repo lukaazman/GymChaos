@@ -776,17 +776,6 @@ def build_shell():
                M["signs"], kind="sign", uv_rects={"-x": sign_uv("door_hours"), "*": sign_uv("door_hours")})
     single_box("Entrance_Mat", (fx1, door0 + 0.1, 0.01), (fx1 + 1.4, door1 - 0.1, 0.025), M["mat"], kind="floor")
 
-    # Interior wall accents: black skirting and a yellow band at 2.8 m.
-    acc = Builder("Interior_Accents")
-    for label, (mn, mx) in {
-        "bandN": ((IX0, IY1 - 0.01, 2.75), (IX1 - 0.01, IY1, 2.9)),
-        "bandS": ((IX0, IY0, 2.75), (IX1 - 0.01, IY0 + 0.01, 2.9)),
-        "bandB": ((IX1 - 0.01, IY0, 2.75), (IX1, IY1, 2.9)),
-    }.items():
-        acc.box(mn, mx, M["yellow"])
-        record("sign", "accent:" + label, mn, mx)
-    acc.build()
-
     build_ceiling()
 
 
@@ -1000,17 +989,9 @@ def build_checkout():
                uv_rects={"+y": sign_uv("counter_panel"), "*": sign_uv("counter_panel")})
     # Staff gate between the side unit and the counter.
     single_box("Solid_Counter_Gate", (-10.4, -6.66, 0.05), (-9.4, -6.62, 0.95), M["black"])
-    # Till: screen on a post, card terminal, bar impulse box.
-    till = Builder("Counter_Till")
-    till.box((-7.86, -6.86, 1.05), (-7.74, -6.74, 1.3), M["black"])
-    record("fixture", "till:post", (-7.86, -6.86, 1.05), (-7.74, -6.74, 1.3))
-    till.box((-8.1, -6.84, 1.3), (-7.5, -6.80, 1.66), M["black"])
-    record("fixture", "till:screenback", (-8.1, -6.84, 1.3), (-7.5, -6.80, 1.66))
-    till.box((-8.06, -6.80, 1.34), (-7.54, -6.79, 1.62), M["screen"])
-    record("fixture", "till:screen", (-8.06, -6.80, 1.34), (-7.54, -6.79, 1.62))
-    till.box((-7.1, -6.62, 1.05), (-6.96, -6.42, 1.1), M["black"])
-    record("fixture", "till:terminal", (-7.1, -6.62, 1.05), (-6.96, -6.42, 1.1))
-    till.build()
+    # The monitor is shared with gym reception and placed by Unity.
+    single_box("Counter_Card_Terminal", (-7.1, -6.62, 1.05), (-6.96, -6.42, 1.1),
+               M["black"], kind="fixture")
     for i, kind in enumerate(["bar_coconut", "bar_choc", "bar_peanut", "bar_berry"]):
         place_product("Checkout", kind, -6.0 + i * 0.0, -6.36 - i * 0.05, 1.051, "+y")
     # Behind the counter: wall bays with shakers and magnesium.

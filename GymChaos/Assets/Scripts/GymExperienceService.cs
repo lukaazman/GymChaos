@@ -1032,6 +1032,10 @@ public sealed class GymExperienceService : MonoBehaviour
         }
 
         AwardExperience(35, "enemy defeated", "enemy-defeat-" + enemy.Identity + "-" + enemy.name);
+        if (enemy == GymPoliceDirector.LastOfficer)
+        {
+            GymVersionedLooks.UnlockMember("policeman");
+        }
         RegisterDailyGoal(2);
         AwardLoyaltyStamps(1, "enemy defeated");
     }

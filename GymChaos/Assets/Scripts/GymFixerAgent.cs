@@ -483,9 +483,9 @@ public sealed class GymFixerAgent : MonoBehaviour
     private void BlockBehindReceptionDesk()
     {
         GameObject desk = GymSceneLookup.Find("Reception desk");
-        Renderer deskRenderer = desk != null ? desk.GetComponentInChildren<Renderer>(true) : null;
-        if (deskRenderer == null || !GymInteriorBuilder.TryGetMainGymBounds(out Bounds gym)) return;
-        Bounds counter = deskRenderer.bounds;
+        Collider deskCollider = desk != null ? desk.GetComponent<Collider>() : null;
+        if (deskCollider == null || !GymInteriorBuilder.TryGetMainGymBounds(out Bounds gym)) return;
+        Bounds counter = deskCollider.bounds;
         bool wallAtMaxZ = gym.max.z - counter.max.z < counter.min.z - gym.min.z;
         float from = wallAtMaxZ ? counter.center.z : gym.min.z - 1f;
         float to = wallAtMaxZ ? gym.max.z + 1f : counter.center.z;

@@ -108,15 +108,15 @@ public static class GymChaosNpcPolishVerifier
             float attackCooldown = (float)typeof(EnemyFighter).GetField("attackCooldown", Any).GetValue(goku);
             MethodInfo chase = typeof(EnemyFighter).GetMethod("GetChaseSpeed", Any);
             float grounded = (float)chase.Invoke(goku, null);
-            Require(Mathf.Abs(grounded - maxSpeed * 2f) < 0.01f,
-                $"grounded run {grounded:F2} expected {maxSpeed * 2f:F2}");
+            Require(Mathf.Abs(grounded - maxSpeed * 4.5f) < 0.01f,
+                $"grounded run {grounded:F2} expected {maxSpeed * 4.5f:F2}");
             FieldInfo state = typeof(EnemyFighter).GetField("gokuFlightState", Any);
             object previous = state.GetValue(goku);
             state.SetValue(goku, Enum.Parse(state.FieldType, "Flying"));
             float flying = (float)chase.Invoke(goku, null);
             state.SetValue(goku, previous);
-            Require(Mathf.Abs(flying - maxSpeed * 3f) < 0.01f,
-                $"flight {flying:F2} expected {maxSpeed * 3f:F2} (was 1.5x)");
+            Require(Mathf.Abs(flying - maxSpeed * 4.5f) < 0.01f,
+                $"flight {flying:F2} expected {maxSpeed * 4.5f:F2}");
             MixamoScanRetargetAnimator animator = goku.GetComponentInChildren<MixamoScanRetargetAnimator>(true);
             Require(animator != null, "Goku has no retarget animator");
             float punch = (float)typeof(MixamoScanRetargetAnimator)

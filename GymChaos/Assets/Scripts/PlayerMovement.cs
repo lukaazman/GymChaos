@@ -217,7 +217,7 @@ public partial class PlayerMovement : MonoBehaviour
     /// True while a menu owns the mouse. The pointer must stay free so its buttons
     /// work, and a click there must not pull the player back into mouse look.
     /// </summary>
-    private static bool PointerOwnedByInterface =>
+    internal static bool PointerOwnedByInterface =>
         GymStartScreen.IsMenuVisible || GymPauseMenu.IsVisible || GymProgressionJournal.IsOpen ||
         GymLevelUpMenuUI.IsMenuVisible || GymRadioSoundCloudPopup.IsAnyVisible ||
         (GymExperienceService.Active != null && GymExperienceService.Active.IsBlockingPlayerInput);

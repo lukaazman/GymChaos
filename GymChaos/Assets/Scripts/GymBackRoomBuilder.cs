@@ -19,7 +19,11 @@ public static class GymBackRoomBuilder
     private const string WoodenBenchAsset = "BodyBuilders/items/wooden_bench_lod.glb";
     // Built by Tools/build_toilet_v2.py: open bowl with water, hinged seat and lid.
     private const string ToiletAsset = "BodyBuilders/items/toilet_v2.glb";
-    private const float ToiletScale = 1.2f;
+    private const float ToiletScale = 1.45f;
+    private const float BathroomSinkScale = 1.28f;
+    private const float BathroomSinkPitch = 1.58f;
+    private const float BathroomSinkBankOffset = -2.5f;
+    private const int BathroomUrinalCount = 4;
     private const float ToiletHalfDepth = 0.415f;
     private const string SinkAsset = "BodyBuilders/items/sink_lod.glb";
     private const string ColorBagAsset = "BodyBuilders/items/color_bag_lod.glb";
@@ -197,12 +201,6 @@ public static class GymBackRoomBuilder
             new Vector3(roomCenter.x, floorY + 3.55f, northZ),
             new Vector3(DoorWidth, BackHeight - 3.55f, 0.24f), wallMaterial, true);
 
-        CreateBox("Locker Room Door Frame Left", rootObject.transform,
-            new Vector3(doorMinX, floorY + 1.8f, northZ - 0.08f),
-            new Vector3(0.16f, 3.6f, 0.18f), accentMaterial, false);
-        CreateBox("Locker Room Door Frame Right", rootObject.transform,
-            new Vector3(doorMaxX, floorY + 1.8f, northZ - 0.08f),
-            new Vector3(0.16f, 3.6f, 0.18f), accentMaterial, false);
         CreateLockerBays(rootObject.transform, roomCenter, floorY, minX, maxX, metalMaterial, accentMaterial);
         CreateBenches(rootObject.transform, roomCenter, floorY, trimMaterial, accentMaterial);
         CreateBathroom(
@@ -400,6 +398,8 @@ public static class GymBackRoomBuilder
         int bathroomMirrors = 0;
         int sinks = 0;
         int toilets = 0;
+        int stallDoors = 0;
+        int urinals = 0;
         int bagObjects = 0;
         for (int index = 0; index < nodes.Length; index++)
         {
@@ -409,7 +409,9 @@ public static class GymBackRoomBuilder
             if (name.StartsWith("Authored wooden locker bench ")) benches++;
             if (name.StartsWith("Bathroom mirror ") && !name.Contains("frame")) bathroomMirrors++;
             if (name.StartsWith("Authored sink ")) sinks++;
-            if (name == "Authored toilet") toilets++;
+            if (name.StartsWith("Authored toilet", System.StringComparison.Ordinal)) toilets++;
+            if (name.StartsWith("Stall door", System.StringComparison.Ordinal)) stallDoors++;
+            if (name.StartsWith("Wall urinal ", System.StringComparison.Ordinal)) urinals++;
             if (name.EndsWith("color bag") || name.EndsWith("black bag")) bagObjects++;
         }
         TryGetRoomBounds(out Bounds bounds);
@@ -433,10 +435,6 @@ public static class GymBackRoomBuilder
             // Full-run divider except the one entry passage (at most 2.3 m).
             partitionSouth.size.z + partitionNorth.size.z >= BackDepth - 2.3f;
         bool fixturesWallFlush = AreBathroomFixturesWallFlush(root.transform);
-        bool separateStall =
-            TryGetNamedBounds(root.transform, "Bathroom stall west wall", out Bounds _) &&
-            TryGetNamedBounds(root.transform, "Bathroom stall south wall left", out Bounds _) &&
-            TryGetNamedBounds(root.transform, "Bathroom stall south wall right", out Bounds _);
         bool fixturesGrounded = AreNamedPropsGrounded(
             root.transform, "Authored sink ", "Authored toilet");
         PlanarGymMirror[] mirrors =
@@ -450,16 +448,16 @@ public static class GymBackRoomBuilder
         bool bagsGrounded = AreBagsGrounded(root.transform);
         bool passed = dimensions && lockers >= 7 && lockerDoors >= 14 &&
             benches == 2 &&
-            bathroomMirrors >= 3 && sinks >= 3 && toilets >= 1 &&
+            bathroomMirrors >= 3 && sinks >= 3 && toilets == 3 && stallDoors == 3 && urinals == BathroomUrinalCount &&
             root.transform.Find("Locker Room Ceiling") != null &&
-            centerClear && partition && fixturesWallFlush && separateStall &&
+            centerClear && partition && fixturesWallFlush &&
             fixturesGrounded && mirrorView &&
             bagObjects >= 4 && bagsGrounded;
         details = $"size={bounds.size} lockers={lockers} doors={lockerDoors} " +
             $"benches={benches} " +
-            $"bathroomMirrors={bathroomMirrors} sinks={sinks} toilets={toilets} " +
+            $"bathroomMirrors={bathroomMirrors} sinks={sinks} toilets={toilets} stallDoors={stallDoors} urinals={urinals} " +
             $"centerClear={centerClear} partition={partition} " +
-            $"fixturesWallFlush={fixturesWallFlush} separateStall={separateStall} " +
+            $"fixturesWallFlush={fixturesWallFlush} " +
             $"fixturesGrounded={fixturesGrounded} mirrorView={mirrorView} " +
             $"bagObjects={bagObjects} bagsGrounded={bagsGrounded}";
         return passed;
@@ -522,7 +520,7 @@ public static class GymBackRoomBuilder
     }
 
     private static bool AreNamedPropsGrounded(
-        Transform root, string sinkPrefix, string toiletName)
+        Transform root, string sinkPrefix, string toiletPrefix)
     {
         Transform[] nodes = root.GetComponentsInChildren<Transform>(true);
         int fixtureCount = 0;
@@ -530,7 +528,7 @@ public static class GymBackRoomBuilder
         {
             Transform node = nodes[index];
             if (node == null ||
-                (!node.name.StartsWith(sinkPrefix) && node.name != toiletName))
+                (!node.name.StartsWith(sinkPrefix) && !node.name.StartsWith(toiletPrefix)))
             {
                 continue;
             }
@@ -543,7 +541,7 @@ public static class GymBackRoomBuilder
             fixtureCount++;
         }
 
-        return fixtureCount >= 4;
+        return fixtureCount >= 6;
     }
 
     private static bool AreBagsGrounded(Transform root)
@@ -792,6 +790,13 @@ public static class GymBackRoomBuilder
             aisleEntry.y = floorY;
             route = new[] { gymSideOfDoor, roomSideOfDoor, aisleEntry, destination };
         }
+        else if (destination.x <= GetLockerSlotPosition(0).x)
+        {
+            // Reach the locker bank through the gap between the benches.
+            Vector3 aisleMouth = new Vector3(roomCenter.x + BenchOffsetX + BenchAisleEntryOffset, floorY, roomCenter.z);
+            Vector3 lockerLane = new Vector3(destination.x, floorY, roomCenter.z);
+            route = new[] { gymSideOfDoor, roomSideOfDoor, aisleMouth, lockerLane, destination };
+        }
         else
         {
             route = new[]
@@ -814,8 +819,8 @@ public static class GymBackRoomBuilder
     // and only disappears when the owner is back there to pick it up.
     public const int MaxMemberBags = 2;
     public const float BagHandoffRadius = 1.6f;
-    private const float BagHandoffStandOff = 1.0f;
-    private const float BagAisleEntryOffset = 2.1f;
+    private const float BagHandoffStandOff = 1.25f;
+    private const float BenchAisleEntryOffset = 2.1f;
     internal static bool ForceLockerVisitBagForVerification;
     private static readonly System.Collections.Generic.HashSet<BodybuilderIdentity> bagRolledVisitors =
         new System.Collections.Generic.HashSet<BodybuilderIdentity>();
@@ -910,54 +915,29 @@ public static class GymBackRoomBuilder
         bool dropDue = !activeBagVisitors.Contains(identity);
         bool pickupDue = bagPickupRequests.Contains(identity);
         if (!dropDue && !pickupDue) return false;
-        Vector3 benchCenter = GetBenchCenter(roomCenter, roomFloorY, bench);
-        // Stand on the aisle side of the bench, between the two benches.
-        float towardAisle = Mathf.Sign(roomCenter.z - benchCenter.z);
-        point = benchCenter + new Vector3(0f, 0f, towardAisle * BagHandoffStandOff);
-        // A bench standing in the room's corner put this spot inside the bench
-        // or the locker bank. The member never reached it and idled there,
-        // leaning on the bench with his feet off the floor. Step out of any
-        // collider so the stop is a reachable standing place.
-        Vector3 chest = Vector3.up * 0.9f;
-        for (int step = 0; step < 5 &&
-            IsStaticGeometryAt(point + chest, 0.3f); step++)
-        {
-            point += new Vector3(0f, 0f, towardAisle * 0.3f);
-        }
-        point.y = roomFloorY;
+        point = GetBagHandoffPoint(bench);
         return true;
     }
 
-    private static readonly Collider[] handoffOverlaps = new Collider[8];
-
-    // Walls, benches and lockers only: a member or the player standing on the
-    // spot must not push it out of the drop radius.
-    private static bool IsStaticGeometryAt(Vector3 point, float radius)
+    /// <summary>Returns the bag handoff on the aisle side of a bench.</summary>
+    /// <param name="bench">The bench index.</param>
+    /// <returns>The floor-level point shared by navigation and the handoff.</returns>
+    private static Vector3 GetBagHandoffPoint(int bench)
     {
-        int count = Physics.OverlapSphereNonAlloc(
-            point, radius, handoffOverlaps, ~0, QueryTriggerInteraction.Ignore);
-        for (int i = 0; i < count; i++)
-        {
-            Collider hit = handoffOverlaps[i];
-            if (hit.attachedRigidbody == null && hit.GetComponentInParent<CharacterController>() == null)
-            {
-                return true;
-            }
-        }
-        return false;
+        Vector3 centre = GetBenchCenter(roomCenter, roomFloorY, bench);
+        centre.z += Mathf.Sign(roomCenter.z - centre.z) * BagHandoffStandOff;
+        return centre;
     }
 
     private static bool IsBagHandoffSpot(Vector3 point, out Vector3 aisleEntry)
     {
         for (int bench = 0; bench < 2; bench++)
         {
-            Vector3 benchCenter = GetBenchCenter(roomCenter, roomFloorY, bench);
-            float towardAisle = Mathf.Sign(roomCenter.z - benchCenter.z);
-            Vector3 spot = benchCenter + new Vector3(0f, 0f, towardAisle * BagHandoffStandOff);
+            Vector3 spot = GetBagHandoffPoint(bench);
             if (Vector2.Distance(new Vector2(point.x, point.z), new Vector2(spot.x, spot.z)) < 0.3f)
             {
                 // The aisle's open end, towards the room centre and the door.
-                aisleEntry = spot + new Vector3(Mathf.Sign(roomCenter.x - benchCenter.x) * BagAisleEntryOffset, 0f, 0f);
+                aisleEntry = spot + Vector3.right * BenchAisleEntryOffset;
                 return true;
             }
         }
@@ -1395,7 +1375,7 @@ public static class GymBackRoomBuilder
         {
             new Vector3(-5.8f, 0f, -3.2f), new Vector3(0f, 0f, -3.2f),
             new Vector3(-5.8f, 0f, 3.2f), new Vector3(0f, 0f, 3.2f),
-            new Vector3(5.9f, 0f, -2.2f), new Vector3(7.3f, 0f, 4.3f)
+            new Vector3(5.9f, 0f, -2.5f), new Vector3(5.9f, 0f, 4.0f)
         };
         for (int i = 0; i < spots.Length; i++)
         {
@@ -1410,7 +1390,7 @@ public static class GymBackRoomBuilder
             Light light = lightObject.AddComponent<Light>();
             light.type = LightType.Spot;
             light.color = new Color(1f, 0.97f, 0.93f);
-            light.intensity = bathroom ? 60f : 85f;
+            light.intensity = bathroom ? 39f : 85f;
             light.range = 9f;
             light.spotAngle = 130f;
             light.innerSpotAngle = 85f;
@@ -1444,138 +1424,162 @@ public static class GymBackRoomBuilder
             new Vector3(0.18f, BackHeight, northLength), tile, true);
 
         float eastWallInsideX = center.x + BackWidth * 0.5f - 0.12f;
+        float westWallInsideX = dividerX + 0.09f;
+        float bathroomWidth = eastWallInsideX - westWallInsideX;
+        float bathroomX = westWallInsideX + bathroomWidth * 0.5f;
+        Material floorTile = GymSurfaceMaterialFactory.CreateBathroomTile("Bathroom porcelain floor",
+            new Color(0.41f, 0.45f, 0.47f), new Vector2(4f, 9f));
+        CreateBox("Bathroom tile floor", parent, new Vector3(bathroomX, floorY - 0.002f, center.z),
+            new Vector3(bathroomWidth, 0.021f, BackDepth - 0.22f), floorTile, false);
+        CreateBox("Bathroom entrance threshold", parent, new Vector3(dividerX, floorY + 0.008f, doorwayCenterZ),
+            new Vector3(0.19f, 0.02f, doorwayWidth), metal, false);
+        CreateBox("Bathroom north tile lining", parent, new Vector3(bathroomX, floorY + 1.06f, northZ - 0.129f),
+            new Vector3(bathroomWidth, 2.12f, 0.022f), tile, false);
+        CreateBox("Bathroom east tile lining", parent, new Vector3(eastWallInsideX - 0.009f, floorY + 1.06f, center.z),
+            new Vector3(0.022f, 2.12f, BackDepth - 0.23f), tile, false);
 
+        float sinkBankZ = center.z + BathroomSinkBankOffset;
         for (int i = -1; i <= 1; i++)
         {
-            float z = center.z - 1.9f + i * 1.45f;
+            float z = sinkBankZ + i * BathroomSinkPitch;
             RequestLockerProp(
                 SinkAsset,
                 parent,
-                new Vector3(eastWallInsideX - 0.78f, floorY + 1.02f, z),
+                new Vector3(eastWallInsideX - 0.296f * BathroomSinkScale - 0.04f, floorY, z),
                 Quaternion.Euler(0f, -90f, 0f),
-                Vector3.one,
+                Vector3.one * BathroomSinkScale,
                 "Authored sink " + (i + 2),
                 new Vector3(0.76f, 1f, 0.59f),
                 settleOnSupport: true,
                 addCollider: true);
         }
 
-        float stallWestX = center.x + 5.55f;
-        float stallSouthZ = center.z + 2.15f;
-        CreateBox("Bathroom stall west wall", parent,
-            new Vector3(
-                stallWestX, floorY + BackHeight * 0.5f,
-                (stallSouthZ + northZ) * 0.5f),
-            new Vector3(0.18f, BackHeight, northZ - stallSouthZ), tile, true);
-        float stallDoorMinX = center.x + 5.72f;
-        float stallDoorMaxX = center.x + 6.92f;
-        float stallEastX = eastWallInsideX;
-        float stallLeftLength = stallDoorMinX - stallWestX;
-        float stallRightLength = stallEastX - stallDoorMaxX;
-        CreateBox("Bathroom stall south wall left", parent,
-            new Vector3(
-                stallWestX + stallLeftLength * 0.5f,
-                floorY + BackHeight * 0.5f, stallSouthZ),
-            new Vector3(stallLeftLength, BackHeight, 0.18f), tile, true);
-        CreateBox("Bathroom stall south wall right", parent,
-            new Vector3(
-                stallDoorMaxX + stallRightLength * 0.5f,
-                floorY + BackHeight * 0.5f, stallSouthZ),
-            new Vector3(stallRightLength, BackHeight, 0.18f), tile, true);
-        // Tank back sits a couple of centimetres off the east wall.
-        float toiletZ = center.z + 4.25f;
-        float toiletX = eastWallInsideX - ToiletHalfDepth * ToiletScale - 0.02f;
-        GymBackRoomInteractable toiletInteraction = CreateInteractable(parent, "Toilet Seat",
-            new Vector3(toiletX - 0.8f, floorY + 1.0f, toiletZ),
-            new Vector3(1.2f, 2f, 1.2f),
-            GymBackRoomInteractionType.ToiletSeat, "Open toilet", ToiletInteractionRange);
-        GymToiletSeat toiletSeat = toiletInteraction.gameObject.AddComponent<GymToiletSeat>();
-        RequestLockerProp(
-            ToiletAsset,
-            parent,
-            new Vector3(toiletX, floorY, toiletZ),
-            Quaternion.Euler(0f, -90f, 0f),
-            Vector3.one * ToiletScale,
-            "Authored toilet",
-            new Vector3(0.53f, 1f, 0.83f),
-            settleOnSupport: true,
-            addCollider: true,
-            onLoaded: loaded => toiletSeat.Bind(loaded.transform));
-        CreateToiletStallDetails(parent, floorY, eastWallInsideX, toiletZ,
-            stallWestX, stallSouthZ, stallDoorMinX, stallDoorMaxX, northZ, metal);
+        CreateBathroomStalls(parent, floorY, westWallInsideX, eastWallInsideX, northZ - 0.12f, metal);
+        CreateUrinalBank(parent, floorY, westWallInsideX, doorwayMinZ, southZ + 0.46f, metal);
 
         CreateBox("Bathroom soap shelf", parent,
-            new Vector3(eastWallInsideX - 0.34f,
-                floorY + 1.18f, center.z - 1.9f),
-            new Vector3(0.58f, 0.07f, 5.05f), metal, false);
+            new Vector3(eastWallInsideX - 0.16f, floorY + 1.48f, sinkBankZ),
+            new Vector3(0.31f, 0.065f, 4.26f), metal, false);
         CreateBox("Bathroom towel shelf", parent,
             new Vector3(eastWallInsideX - 0.34f,
-                floorY + 1.48f, center.z - 4.65f),
+                floorY + 1.52f, center.z - 5.49f),
             new Vector3(0.58f, 0.05f, 0.72f), metal, false);
         for (int towel = 0; towel < 3; towel++)
         {
             CreateBox("Folded towel", parent,
                 new Vector3(eastWallInsideX - 0.36f,
-                    floorY + 1.54f + towel * 0.06f, center.z - 4.65f),
+                    floorY + 1.58f + towel * 0.06f, center.z - 5.49f),
                 new Vector3(0.42f, 0.055f, 0.55f), accent, false);
         }
 
         CreateBathroomMirrors(
-            parent, center, floorY, eastWallInsideX, mirror, metal, player);
+            parent, sinkBankZ, floorY, eastWallInsideX, mirror, metal, player);
     }
 
-    private static void CreateToiletStallDetails(
-        Transform parent, float floorY, float wallX, float toiletZ,
-        float stallWestX, float stallSouthZ, float doorMinX, float doorMaxX,
-        float northZ, Material metal)
+    private static Material BathroomPartitionMaterial() =>
+        GymMaterialLibrary.Lit("Bathroom slate laminate", new Color(0.18f, 0.235f, 0.25f), 0f, 0.38f);
+
+    private static void CreateBathroomStalls(
+        Transform parent, float floorY, float westX, float eastX, float backZ, Material metal)
     {
+        const int stallCount = 3;
+        const float stallDepth = 3.10f;
+        const float panelHeight = 2.22f;
+        const float floorGap = 0.16f;
+        const float openingWidth = 1.33f;
+        float frontZ = backZ - stallDepth;
+        float stallWidth = (eastX - westX) / stallCount;
+        float panelY = floorY + floorGap + panelHeight * 0.5f;
+        Material partition = BathroomPartitionMaterial();
         Material paper = GymMaterialLibrary.Lit("Toilet paper", new Color(0.95f, 0.94f, 0.9f), 0f, 0.1f);
         Material core = GymMaterialLibrary.Lit("Toilet paper core", new Color(0.55f, 0.42f, 0.3f), 0f, 0.1f);
-        Material door = GymMaterialLibrary.Lit("Stall door", new Color(0.24f, 0.25f, 0.26f), 0.25f, 0.55f);
 
-        // Paper roll on a wall holder beside the tank, at hand height.
-        float rollZ = toiletZ - 0.66f;
-        float rollY = floorY + 0.78f;
-        CreateBox("Toilet paper holder plate", parent,
-            new Vector3(wallX - 0.012f, rollY + 0.02f, rollZ),
-            new Vector3(0.024f, 0.07f, 0.2f), metal, false);
-        CreateBox("Toilet paper holder arm", parent,
-            new Vector3(wallX - 0.07f, rollY + 0.05f, rollZ - 0.085f),
-            new Vector3(0.11f, 0.016f, 0.016f), metal, false);
-        CreateCylinderZ("Toilet paper roll", parent,
-            new Vector3(wallX - 0.1f, rollY, rollZ), 0.06f, 0.11f, paper);
-        CreateCylinderZ("Toilet paper roll core", parent,
-            new Vector3(wallX - 0.1f, rollY, rollZ), 0.022f, 0.114f, core);
-        CreateBox("Toilet paper sheet", parent,
-            new Vector3(wallX - 0.161f, rollY - 0.06f, rollZ),
-            new Vector3(0.004f, 0.12f, 0.108f), paper, false);
+        for (int index = 0; index < stallCount; index++)
+        {
+            float left = westX + stallWidth * index;
+            float x = left + stallWidth * 0.5f;
+            string suffix = index == 0 ? string.Empty : " " + (index + 1);
+            if (index > 0)
+            {
+                CreateBox("Stall side panel" + suffix, parent,
+                    new Vector3(left, panelY, backZ - stallDepth * 0.5f),
+                    new Vector3(0.055f, panelHeight, stallDepth), partition, true);
+            }
+            float cheekWidth = (stallWidth - openingWidth) * 0.5f;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float jambX = x + side * (openingWidth + cheekWidth) * 0.5f;
+                CreateBox("Stall front partition" + suffix, parent,
+                    new Vector3(jambX, panelY, frontZ),
+                    new Vector3(cheekWidth, panelHeight, 0.055f), partition, true);
+                CreateBox("Stall partition foot", parent,
+                    new Vector3(jambX, floorY + floorGap * 0.5f, frontZ),
+                    new Vector3(0.048f, floorGap, 0.048f), metal, false);
+            }
 
-        // Stall door left ajar inside the stall, clear of the doorway.
-        float doorWidth = doorMaxX - doorMinX - 0.06f;
-        GameObject hinge = new GameObject("Stall door hinge");
-        hinge.transform.SetParent(parent, true);
-        hinge.transform.position = new Vector3(doorMinX + 0.03f, floorY, stallSouthZ + 0.1f);
-        hinge.transform.rotation = Quaternion.Euler(0f, -93f, 0f);
-        GameObject panel = CreateBox("Stall door", parent, Vector3.zero,
-            new Vector3(doorWidth, 2.05f, 0.04f), door, false);
-        panel.transform.SetParent(hinge.transform, false);
-        panel.transform.localPosition = new Vector3(doorWidth * 0.5f, 0.15f + 1.025f, 0f);
-        GameObject handle = CreateBox("Stall door handle", parent, Vector3.zero,
-            new Vector3(0.025f, 0.16f, 0.05f), metal, false);
-        handle.transform.SetParent(hinge.transform, false);
-        handle.transform.localPosition = new Vector3(doorWidth - 0.1f, 1.05f, -0.045f);
+            float toiletZ = backZ - ToiletHalfDepth * ToiletScale - 0.025f;
+            GymBackRoomInteractable interaction = CreateInteractable(parent, "Toilet Seat" + suffix,
+                new Vector3(x, floorY + 1.0f, toiletZ - 0.80f),
+                new Vector3(1.20f, 2.2f, 1.28f),
+                GymBackRoomInteractionType.ToiletSeat, "Open toilet", ToiletInteractionRange);
+            GymToiletSeat seat = interaction.gameObject.AddComponent<GymToiletSeat>();
+            RequestLockerProp(ToiletAsset, parent, new Vector3(x, floorY, toiletZ),
+                Quaternion.Euler(0f, 180f, 0f), Vector3.one * ToiletScale,
+                "Authored toilet" + suffix, new Vector3(0.53f, 1f, 0.83f),
+                settleOnSupport: true, addCollider: true, onLoaded: loaded => seat.Bind(loaded.transform));
 
-        // Dark metal skirting along the stall walls ties it to the locker trim.
-        float stallDepth = northZ - stallSouthZ;
-        CreateBox("Stall skirting west", parent,
-            new Vector3(stallWestX + 0.1f, floorY + 0.06f, stallSouthZ + stallDepth * 0.5f),
-            new Vector3(0.02f, 0.12f, stallDepth - 0.1f), metal, false);
-        CreateBox("Stall skirting east", parent,
-            new Vector3(wallX - 0.01f, floorY + 0.06f, stallSouthZ + stallDepth * 0.5f),
-            new Vector3(0.02f, 0.12f, stallDepth - 0.1f), metal, false);
-        CreateBox("Stall coat hook", parent,
-            new Vector3(stallWestX + 0.13f, floorY + 1.7f, toiletZ),
-            new Vector3(0.07f, 0.03f, 0.03f), metal, false);
+            float wallX = left + stallWidth - (index == stallCount - 1 ? 0f : 0.028f);
+            float rollY = floorY + 0.99f;
+            float rollZ = toiletZ - 0.86f;
+            CreateBox("Toilet paper holder plate" + suffix, parent, new Vector3(wallX - 0.012f, rollY, rollZ),
+                new Vector3(0.024f, 0.075f, 0.20f), metal, false);
+            CreateBox("Toilet paper holder arm" + suffix, parent, new Vector3(wallX - 0.067f, rollY, rollZ - 0.063f),
+                new Vector3(0.11f, 0.021f, 0.025f), metal, false);
+            CreateCylinderZ("Toilet paper roll" + suffix, parent,
+                new Vector3(wallX - 0.10f, rollY, rollZ), 0.057f, 0.111f, paper);
+            CreateCylinderZ("Toilet paper roll core" + suffix, parent,
+                new Vector3(wallX - 0.10f, rollY, rollZ), 0.022f, 0.114f, core);
+
+            const float doorWidth = openingWidth - 0.05f;
+            Transform hinge = new GameObject("Stall hinge" + suffix).transform;
+            hinge.SetParent(parent, true);
+            hinge.SetPositionAndRotation(new Vector3(x - openingWidth * 0.5f + 0.025f, floorY, frontZ + 0.06f),
+                Quaternion.Euler(0f, -103f, 0f));
+            GameObject door = CreateBox("Stall door" + suffix, hinge, hinge.position,
+                new Vector3(doorWidth, panelHeight - 0.015f, 0.04f), partition, true);
+            door.transform.localPosition = new Vector3(doorWidth * 0.5f, floorGap + panelHeight * 0.5f, 0f);
+            door.transform.localRotation = Quaternion.identity;
+            GameObject latch = CreateBox("Stall latch" + suffix, hinge, hinge.position,
+                new Vector3(0.09f, 0.051f, 0.055f), metal, false);
+            latch.transform.localPosition = new Vector3(doorWidth - 0.09f, 1.16f, 0.027f);
+            latch.transform.localRotation = Quaternion.identity;
+        }
+    }
+
+    private static void CreateUrinalBank(Transform parent, float floorY, float wallX, float startZ, float endZ, Material metal)
+    {
+        Material partition = BathroomPartitionMaterial();
+        const float scale = 1.35f;
+        float pitch = (startZ - endZ) / BathroomUrinalCount;
+        for (int index = 0; index < BathroomUrinalCount; index++)
+        {
+            float z = startZ - pitch * (index + 0.5f);
+            RequestLockerProp("BodyBuilders/items/locker_urinal.glb", parent,
+                new Vector3(wallX + 0.012f, floorY + 0.73f, z), Quaternion.Euler(0f, 90f, 0f),
+                Vector3.one * scale, "Wall urinal " + (index + 1), Vector3.zero,
+                settleOnSupport: false, addCollider: false,
+                onLoaded: loaded =>
+                {
+                    BoxCollider fixture = loaded.AddComponent<BoxCollider>();
+                    fixture.center = new Vector3(0f, 0.30f, 0.15f);
+                    fixture.size = new Vector3(0.42f, 0.59f, 0.31f);
+                });
+            float screenZ = z + pitch * 0.5f - 0.10f;
+            CreateBox("Urinal privacy screen", parent, new Vector3(wallX + 0.35f, floorY + 1.39f, screenZ),
+                new Vector3(0.69f, 1.39f, 0.052f), partition, true);
+            CreateBox("Urinal screen mount", parent, new Vector3(wallX + 0.023f, floorY + 1.39f, screenZ),
+                new Vector3(0.05f, 1.32f, 0.085f), metal, false);
+        }
     }
 
     private static GameObject CreateCylinderZ(
@@ -1593,7 +1597,7 @@ public static class GymBackRoomBuilder
         return cylinder;
     }
     private static void CreateBathroomMirrors(
-        Transform parent, Vector3 center, float floorY, float eastWallInsideX,
+        Transform parent, float sinkBankZ, float floorY, float eastWallInsideX,
         Material mirror, Material frame, PlayerMovement player)
     {
         // Three low-cost reflective panels sit above the three sinks. They are
@@ -1602,18 +1606,18 @@ public static class GymBackRoomBuilder
         Renderer[] renderers = new Renderer[3];
         for (int i = -1; i <= 1; i++)
         {
-            float z = center.z - 1.9f + i * 1.45f;
+            float z = sinkBankZ + i * BathroomSinkPitch;
             Vector3 panelCenter = new Vector3(
-                eastWallInsideX - 0.03f, floorY + 2.05f, z);
+                eastWallInsideX - 0.03f, floorY + 2.45f, z);
             GameObject panel = CreateBox("Bathroom mirror " + (i + 2), parent,
-                panelCenter, new Vector3(0.055f, 1.55f, 0.92f), mirror, false);
+                panelCenter, new Vector3(0.055f, 1.72f, 1.19f), mirror, false);
             renderers[i + 1] = panel.GetComponent<Renderer>();
             CreateBox("Bathroom mirror frame top " + (i + 2), parent,
-                panelCenter + Vector3.up * 0.83f,
-                new Vector3(0.07f, 0.08f, 1.02f), frame, false);
+                panelCenter + Vector3.up * 0.89f,
+                new Vector3(0.07f, 0.075f, 1.26f), frame, false);
             CreateBox("Bathroom mirror frame bottom " + (i + 2), parent,
-                panelCenter - Vector3.up * 0.83f,
-                new Vector3(0.07f, 0.08f, 1.02f), frame, false);
+                panelCenter - Vector3.up * 0.89f,
+                new Vector3(0.07f, 0.075f, 1.26f), frame, false);
         }
         if (player != null && player.playerCamera != null)
         {
@@ -1622,7 +1626,7 @@ public static class GymBackRoomBuilder
                 player.playerCamera,
                 renderers,
                 new Vector3(eastWallInsideX - 0.06f,
-                    floorY + 2.05f, center.z - 1.9f),
+                    floorY + 2.45f, sinkBankZ),
                 Vector3.left);
         }
     }

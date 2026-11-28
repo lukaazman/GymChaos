@@ -181,6 +181,7 @@ public sealed class GymSessionService : MonoBehaviour
                 {
                     GymCharacterSave migrated = GymCharacterSave.New(GymClassCatalog.BaselineId);
                     migrated.progression = legacy;
+                    migrated.username = GymCharacterSave.LegacyName;
                     Repository.Write(migrated.slotId, Repository.Serialize(migrated));
                     Debug.Log("GYMCHAOS_LEGACY_SAVE_MIGRATED class=" + migrated.classId);
                 }
@@ -279,9 +280,21 @@ public sealed class GymSessionService : MonoBehaviour
         if (player != null)
         {
             bool spawnUsable = restoreWorld && active.hasSpawn && IsSafeSpawn(active.spawn);
+            Vector3 spawn = active.spawn;
+            float facing = active.facing;
+            if (activeIsNew && Context == GymSaveContext.Solo &&
+                GymTutorialDirector.IsActive(progression?.State) &&
+                GymTutorialDirector.TryGetSpawnPose(out Vector3 tutorialSpawn, out Quaternion tutorialFacing))
+            {
+                spawnUsable = true;
+                spawn = tutorialSpawn;
+                spawn.y = player.transform.position.y;
+                facing = tutorialFacing.eulerAngles.y;
+                Debug.Log($"GYMCHAOS_TUTORIAL_SPAWN position={spawn} facing={facing:F0}");
+            }
             float capacity = progression != null ? progression.GetSprintCapacity() : 100f;
             player.RestoreSessionState(
-                spawnUsable, active.spawn, active.facing,
+                spawnUsable, spawn, facing,
                 activeIsNew ? player.MaxHealth : active.health,
                 activeIsNew ? capacity : active.stamina);
             runner.safeSpawn = player.transform.position;
@@ -293,7 +306,7 @@ public sealed class GymSessionService : MonoBehaviour
         Debug.Log($"GYMCHAOS_SESSION_APPLIED slot={active.slotId} class={active.classId} new={activeIsNew}");
         if (activeIsNew)
         {
-            // The fresh character exists on disk as soon as it stands in the gym.
+            // Save after placing the fresh character at its starting position.
             activeIsNew = false;
             RequestSave("initial", true);
         }

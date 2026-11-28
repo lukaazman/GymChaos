@@ -1,21 +1,14 @@
 using UnityEngine;
 using UnityEngine.UI;
 
-/// <summary>
-/// The lesson banner: the same Persona plate language as the settings sheet and
-/// the boot menu, so a tutorial prompt reads as part of the game instead of a
-/// separate overlay. A red lesson-number band on the left, the navy sheet with
-/// its red edge and white backing slab, an Anton title, a Bebas line and a gold
-/// key slab on the right. The tutorial steps and the race coach share it.
-/// </summary>
+/// <summary>Compact guidance shared by the tutorial and race coach.</summary>
 public sealed class GymTutorialCard : MonoBehaviour
 {
-    public const float Width = 760f;
-    public const float Height = 176f;
-    private const float BadgeWidth = 96f;
-    private const float SidePadding = 26f;
-    private const float KeyPlateWidth = 158f;
-    private const float KeyPlateHeight = 58f;
+    public const float Width = 500f;
+    public const float Height = 102f;
+    private const float SidePadding = 18f;
+    private const float KeyPlateWidth = 124f;
+    private const float KeyPlateHeight = 40f;
 
     private static readonly Color Sheet = new Color(0.03f, 0.036f, 0.058f, 0.97f);
 
@@ -24,14 +17,12 @@ public sealed class GymTutorialCard : MonoBehaviour
     private Text line;
     private RectTransform keyPlate;
     private Text keyText;
-    private Text badgeText;
 
     public RectTransform Rect => rect;
     public bool IsShown => gameObject.activeSelf;
     public string TitleText => title != null ? title.text : string.Empty;
     public string LineText => line != null ? line.text : string.Empty;
     public string KeyText => keyText != null ? keyText.text : string.Empty;
-    public string BadgeText => badgeText != null ? badgeText.text : string.Empty;
 
     public static GymTutorialCard Create(Transform parent, string name)
     {
@@ -67,16 +58,15 @@ public sealed class GymTutorialCard : MonoBehaviour
         Stretch(sheet.rectTransform);
         sheet.SetCorners(Vector2.zero, Vector2.zero, new Vector2(0.012f, 0f), Vector2.zero);
 
-        BuildBadge();
         BuildKeyPlate();
 
         Font titleFont = PersonaMenuStyle.LoadTitleFont(PersonaMenuStyle.BuiltinFont);
         Font bodyFont = PersonaMenuStyle.LoadButtonFont(PersonaMenuStyle.BuiltinFont);
 
-        float textLeft = BadgeWidth + 30f;
-        title = Label("Title", titleFont, 34, PersonaMenuStyle.Accent, TextAnchor.UpperLeft);
+        float textLeft = 20f;
+        title = Label("Title", titleFont, 26, PersonaMenuStyle.Accent, TextAnchor.UpperLeft);
         title.transform.SetParent(transform, false);
-        Place(title.rectTransform, textLeft, 20f, KeyPlateWidth + SidePadding + 24f, 42f);
+        Place(title.rectTransform, textLeft, 10f, KeyPlateWidth + SidePadding + 14f, 30f);
         title.horizontalOverflow = HorizontalWrapMode.Overflow;
 
         // Red section rule under the title, the same mark the settings page uses.
@@ -87,47 +77,17 @@ public sealed class GymTutorialCard : MonoBehaviour
         ruleRect.anchorMin = new Vector2(0f, 1f);
         ruleRect.anchorMax = new Vector2(0f, 1f);
         ruleRect.pivot = new Vector2(0f, 0.5f);
-        ruleRect.sizeDelta = new Vector2(150f, 4f);
-        ruleRect.anchoredPosition = new Vector2(textLeft, -66f);
+        ruleRect.sizeDelta = new Vector2(106f, 3f);
+        ruleRect.anchoredPosition = new Vector2(textLeft, -43f);
         rule.SetSlant(0.12f);
 
-        line = Label("Line", bodyFont, 27, PersonaMenuStyle.Ink, TextAnchor.UpperLeft);
+        line = Label("Line", bodyFont, 21, PersonaMenuStyle.Ink, TextAnchor.UpperLeft);
         line.transform.SetParent(transform, false);
-        Place(line.rectTransform, textLeft, 74f, KeyPlateWidth + SidePadding + 24f, Height - 88f);
+        Place(line.rectTransform, textLeft, 49f, KeyPlateWidth + SidePadding + 14f, 46f);
         line.horizontalOverflow = HorizontalWrapMode.Wrap;
         line.resizeTextForBestFit = true;
         line.resizeTextMinSize = 16;
-        line.resizeTextMaxSize = 27;
-    }
-
-    private void BuildBadge()
-    {
-        GameObject badge = new GameObject("Lesson Number", typeof(RectTransform));
-        badge.transform.SetParent(transform, false);
-        RectTransform rectTransform = badge.GetComponent<RectTransform>();
-        rectTransform.anchorMin = new Vector2(0f, 0f);
-        rectTransform.anchorMax = new Vector2(0f, 1f);
-        rectTransform.pivot = new Vector2(0f, 0.5f);
-        rectTransform.sizeDelta = new Vector2(BadgeWidth, 0f);
-        rectTransform.anchoredPosition = Vector2.zero;
-
-        PersonaShape plate = PersonaMenuStyle.CreateShape("Badge Plate", badge.transform,
-            PersonaMenuStyle.Accent);
-        Stretch(plate.rectTransform);
-        plate.SetCorners(Vector2.zero, new Vector2(0.06f, 0f), new Vector2(0.2f, 0f),
-            new Vector2(0.12f, 0f));
-
-        Font titleFont = PersonaMenuStyle.LoadTitleFont(PersonaMenuStyle.BuiltinFont);
-        badgeText = Label("Number", titleFont, 54, Color.white, TextAnchor.MiddleCenter);
-        badgeText.transform.SetParent(badge.transform, false);
-        Stretch(badgeText.rectTransform);
-        badgeText.text = "01";
-        Shadow shadow = badgeText.GetComponent<Shadow>();
-        if (shadow != null)
-        {
-            shadow.effectColor = new Color(0f, 0f, 0f, 0.85f);
-            shadow.effectDistance = new Vector2(3f, -3f);
-        }
+        line.resizeTextMaxSize = 21;
     }
 
     private void BuildKeyPlate()
@@ -150,7 +110,7 @@ public sealed class GymTutorialCard : MonoBehaviour
         face.SetCorners(Vector2.zero, Vector2.zero, new Vector2(0.05f, 0f), Vector2.zero);
 
         Font bodyFont = PersonaMenuStyle.LoadButtonFont(PersonaMenuStyle.BuiltinFont);
-        keyText = Label("Key", bodyFont, 30, new Color(0.03f, 0.035f, 0.05f), TextAnchor.MiddleCenter);
+        keyText = Label("Key", bodyFont, 22, new Color(0.03f, 0.035f, 0.05f), TextAnchor.MiddleCenter);
         keyText.transform.SetParent(keyPlate, false);
         keyText.rectTransform.anchorMin = Vector2.zero;
         keyText.rectTransform.anchorMax = Vector2.one;
@@ -159,10 +119,10 @@ public sealed class GymTutorialCard : MonoBehaviour
         keyText.horizontalOverflow = HorizontalWrapMode.Overflow;
         keyText.resizeTextForBestFit = true;
         keyText.resizeTextMinSize = 14;
-        keyText.resizeTextMaxSize = 30;
+        keyText.resizeTextMaxSize = 22;
     }
 
-    public void SetContent(string heading, string body, string key, string badge = null)
+    public void SetContent(string heading, string body, string key)
     {
         if (title == null)
         {
@@ -170,10 +130,6 @@ public sealed class GymTutorialCard : MonoBehaviour
         }
         title.text = heading ?? string.Empty;
         line.text = body ?? string.Empty;
-        if (badgeText != null && !string.IsNullOrEmpty(badge))
-        {
-            badgeText.text = badge;
-        }
         bool hasKey = !string.IsNullOrEmpty(key);
         keyPlate.gameObject.SetActive(hasKey);
         if (keyText != null) keyText.text = hasKey ? key : string.Empty;

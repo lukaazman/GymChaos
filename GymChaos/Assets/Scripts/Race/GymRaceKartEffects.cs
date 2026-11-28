@@ -37,11 +37,11 @@ public sealed class GymRaceKartEffects : MonoBehaviour
     private float bumpFlashTime;
     private float lastBumpSound;
 
-    public void Setup(GymRaceKart target, GymVehicleWheelSpinner wheelSpinner, Bounds localBounds)
+    public void Setup(GymRaceKart target, GymVehicleWheelSpinner wheelSpinner, Bounds localBounds, bool hasExhaust)
     {
         kart = target;
         wheels = wheelSpinner;
-        CreateMaterials();
+        CreateMaterials(hasExhaust);
         CreateAudio();
         Transform visual = kart.Visual;
         float halfWidth = Mathf.Max(0.6f, localBounds.extents.x * 0.82f);
@@ -81,11 +81,14 @@ public sealed class GymRaceKartEffects : MonoBehaviour
         }
 
         // Exhaust flames behind the car.
-        flames = new Transform[2];
-        for (int i = 0; i < 2; i++)
+        if (hasExhaust)
         {
-            float side = i == 0 ? -0.35f : 0.35f;
-            flames[i] = CreateFlame(visual, new Vector3(side * halfWidth, 0.45f, back - 0.05f));
+            flames = new Transform[2];
+            for (int i = 0; i < flames.Length; i++)
+            {
+                float side = i == 0 ? -0.35f : 0.35f;
+                flames[i] = CreateFlame(visual, new Vector3(side * halfWidth, 0.45f, back - 0.05f));
+            }
         }
         bumpFlash = CreateQuad("Bump Flash", visual, Vector3.zero, sparkMaterial, 1.2f);
         bumpFlash.gameObject.SetActive(false);
@@ -119,11 +122,14 @@ public sealed class GymRaceKartEffects : MonoBehaviour
         return material;
     }
 
-    private void CreateMaterials()
+    private void CreateMaterials(bool hasExhaust)
     {
         Shader unlit = GymMaterialLibrary.UnlitShader;
         sparkMaterial = Additive(unlit, "Race Drift Spark");
-        flameMaterial = Additive(unlit, "Race Exhaust Flame");
+        if (hasExhaust)
+        {
+            flameMaterial = Additive(unlit, "Race Exhaust Flame");
+        }
         skidMaterial = new Material(unlit) { name = "Race Skid", color = new Color(0.02f, 0.02f, 0.02f) };
         if (skidMaterial.HasProperty("_BaseColor"))
         {
@@ -274,7 +280,10 @@ public sealed class GymRaceKartEffects : MonoBehaviour
         // Exhaust flames: orange mini-turbo, blue-white boost.
         bool flaming = kart.IsBoosting || kart.MiniTurboTime > 0f;
         Color flameColor = kart.IsBoosting ? new Color(0.45f, 0.8f, 1f) : new Color(1f, 0.55f, 0.12f);
-        SetColor(flameMaterial, flameColor * (0.9f + Random.value * 0.3f));
+        if (flaming && flames.Length > 0)
+        {
+            SetColor(flameMaterial, flameColor * (0.9f + Random.value * 0.3f));
+        }
         for (int i = 0; i < flames.Length; i++)
         {
             flames[i].gameObject.SetActive(flaming);

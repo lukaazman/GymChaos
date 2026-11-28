@@ -1654,10 +1654,10 @@ public sealed class GymLooseItemSpawner : MonoBehaviour
         Vector3 stepPosition = ClampToFloor(
             rackAnchor.center + Vector3.forward * (rackAnchor.extents.z + 0.72f),
             new Vector3(0.62f, 0f, 0.34f));
-        Vector3 redBallPosition = GetSafeMedicineBallPosition(squatLanes);
         Vector3 blueBallPosition = ClampToFloor(
             yogaArea + Vector3.forward * 1.55f,
             new Vector3(0.2f, 0f, 0.2f));
+        Vector3 redBallPosition = GetSafeMedicineBallPosition(squatLanes, blueBallPosition);
 
         List<ItemSpec> specs = new List<ItemSpec>
         {
@@ -1770,7 +1770,7 @@ public sealed class GymLooseItemSpawner : MonoBehaviour
         return lanes;
     }
 
-    private Vector3 GetSafeMedicineBallPosition(List<SquatLaneLayout> squatLanes)
+    private Vector3 GetSafeMedicineBallPosition(List<SquatLaneLayout> squatLanes, Vector3 blueBallPosition)
     {
         Vector3 halfExtents = new Vector3(
             MedicineBallFloorHalfExtent, 0f, MedicineBallFloorHalfExtent);
@@ -1782,6 +1782,7 @@ public sealed class GymLooseItemSpawner : MonoBehaviour
         float bestScore = float.NegativeInfinity;
         float bestClearance = float.NegativeInfinity;
         int gridResolution = Mathf.Max(3, MedicineBallCandidateGridResolution);
+        Physics.SyncTransforms();
 
         for (int x = 0; x < gridResolution; x++)
         {
@@ -1794,14 +1795,15 @@ public sealed class GymLooseItemSpawner : MonoBehaviour
                     Mathf.Lerp(minZ, maxZ, zT));
                 float minimumClearance = GetMinimumSquatLaneClearance(
                     candidate, halfExtents, squatLanes);
-                float wallClearance = Mathf.Min(
-                    candidate.x - floorBounds.min.x,
-                    floorBounds.max.x - candidate.x,
-                    candidate.z - floorBounds.min.z,
-                    floorBounds.max.z - candidate.z);
+                Vector3 feet = candidate + Vector3.up * 0.28f;
+                bool clear = (candidate - blueBallPosition).sqrMagnitude > 1f &&
+                    !Physics.CheckBox(feet, new Vector3(0.4f, 0.24f, 0.4f),
+                        Quaternion.identity, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                float distanceFromWestSide = candidate.x - minX;
                 float score = minimumClearance >= 0f
-                    ? 10000f + minimumClearance * 100f + wallClearance * 0.1f
+                    ? 10000f - distanceFromWestSide * 100f + Mathf.Min(minimumClearance, 10f)
                     : minimumClearance * 100f;
+                if (clear) score += 100000f;
                 if (score > bestScore)
                 {
                     best = candidate;

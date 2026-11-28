@@ -222,9 +222,9 @@ public static class GymSurfaceMaterialFactory
             255);
     }
 
-    public static Material CreateBathroomTile(string name, Color baseColor)
+    public static Material CreateBathroomTile(string name, Color baseColor, Vector2? tiling = null)
     {
-        return Create(name, baseColor, GymSurfaceKind.BathroomTile, new Vector2(4f, 4f));
+        return Create(name, baseColor, GymSurfaceKind.BathroomTile, tiling ?? new Vector2(4f, 4f));
     }
 
     public static Material CreateAsphalt(string name, Color baseColor)

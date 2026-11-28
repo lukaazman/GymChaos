@@ -262,6 +262,8 @@ public static class GymChaosTutorialVerifier
         float offset = Vector3.Distance(new Vector3(position.x, centre.y, position.z), centre);
         Require(offset > 4f && offset < 8f,
             "the spawn must sit outside the doors, offset was " + offset);
+        Require(Vector3.Dot(position - centre, door.ExteriorPoint - centre) > 0f,
+            "the spawn is on the interior side");
         Vector3 towardDoor = centre - position;
         towardDoor.y = 0f;
         towardDoor.Normalize();

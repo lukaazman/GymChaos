@@ -85,7 +85,8 @@ public static class GymChaosClassSessionPlay
                 : scenario == "netHost" ? NetHostScenario()
                 : scenario == "netGuest" ? NetGuestScenario()
                 : scenario == "journal" ? JournalScenario()
-                : scenario == "delete" ? DeleteScenario() : RuntimeScenario();
+                : scenario == "delete" ? DeleteScenario()
+                : scenario == "front-of-house" ? FrontOfHouseScenario() : RuntimeScenario();
         }
         if (change != PlayModeStateChange.EnteredEditMode) return;
         EditorApplication.update -= Tick;
@@ -379,6 +380,97 @@ public static class GymChaosClassSessionPlay
             if (button.name == name) return button;
         }
         throw new InvalidOperationException("Pause button missing: " + name);
+    }
+
+    private static IEnumerator<float> FrontOfHouseScenario()
+    {
+        foreach (float wait in WaitForBootMenu()) yield return wait;
+        foreach (float wait in StartNewCharacter("calisthenics")) yield return wait;
+
+        GymCharacterSave firstSave = GymSessionService.Repository.Read(GymSessionService.Active.slotId).Data;
+        Require(GymTutorialDirector.Instance != null && GymTutorialDirector.Instance.Step == 1 &&
+            GymOutdoorBuilder.IsPlayerOutsideGym(Player.transform.position) &&
+            firstSave != null && firstSave.hasSpawn && GymOutdoorBuilder.IsPlayerOutsideGym(firstSave.spawn),
+            "Fresh tutorial did not start and save outside the gym");
+        Require(GymTutorialSteps.Get(6).Key == "F" && GymTutorialSteps.Get(8).Key == "TAB / I" &&
+            GymTutorialSteps.Get(9).Key == "E", "Tutorial keys do not match gameplay actions");
+        Debug.Log("GYMCHAOS_TUTORIAL_FRESH_OUTDOOR_OK position=" + Player.transform.position);
+        Shot("tutorial-outside", compact: true);
+        GymTutorialHud tutorialHud = UnityEngine.Object.FindAnyObjectByType<GymTutorialHud>();
+        Require(tutorialHud != null && tutorialHud.CardVisible &&
+            tutorialHud.transform.Find("Tutorial HUD Canvas/Lesson Card/Lesson Number") == null,
+            "The tutorial card is missing or still displays a lesson number");
+        Require(GymTutorialHud.TopInsetForCanvas(1920f) == 30f &&
+            GymTutorialHud.TopInsetForCanvas(1440f) > 174f &&
+            GymTutorialHud.TopInsetForCanvas(1280f) > 280f,
+            "The tutorial card can overlap gameplay HUD panels on a narrow screen");
+        GymRadio radio = UnityEngine.Object.FindAnyObjectByType<GymRadio>();
+        GameObject desk = GameObject.Find("Reception desk");
+        Require(radio != null && desk != null, "Reception desk or radio is missing");
+        GameObject receptionMonitor = GameObject.Find("Reception checkout monitor");
+        GameObject storeMonitor = null;
+        Transform crest = desk.transform.Find("Fitness King crest");
+        foreach (float wait in Until(() =>
+        {
+            storeMonitor = GameObject.Find("Protein checkout monitor");
+            return radio.HasPhysicalModel && crest != null && crest.GetComponentInChildren<Renderer>() != null &&
+                receptionMonitor != null && receptionMonitor.GetComponentInChildren<Renderer>() != null &&
+                storeMonitor != null && storeMonitor.GetComponentInChildren<Renderer>() != null;
+        }, 35d, "the checkout monitors, radio and Fitness King crest")) yield return wait;
+        GameObject receptionist = GameObject.Find("NPC - manwithsuit1");
+        Require(receptionist != null, "Receptionist is missing");
+        VerifyCheckoutMonitor(receptionMonitor, receptionist.transform.position, desk.GetComponent<BoxCollider>().bounds.max.y);
+        Vector3 storeWorker = GymProteinStoreEnvironment.StoreWorkerPoint;
+        VerifyCheckoutMonitor(storeMonitor, storeWorker, storeWorker.y + 1.05f);
+        foreach (Renderer renderer in GymProteinStoreEnvironment.RuntimeRoot.GetComponentsInChildren<Renderer>())
+        {
+            Require(!renderer.name.StartsWith("Counter_Till", StringComparison.Ordinal) || !renderer.enabled,
+                "The old protein shop monitor is still visible");
+        }
+        Debug.Log("GYMCHAOS_CHECKOUT_MONITORS_OK shared=true facingStaff=true radio=true oldTillHidden=true");
+
+        Vector3 outsidePose = Player.transform.position;
+        float outsideFacing = Player.transform.eulerAngles.y;
+        Vector3 radioPose = desk.transform.position + Vector3.back * 2.4f;
+        radioPose.y = outsidePose.y;
+        Shot("reception-desk", LookAt(desk.transform.position, 4.8f, 1.18f));
+        Shot("reception-staff-monitor", CheckoutView(receptionMonitor.transform, -0.65f));
+        Shot("protein-staff-monitor", CheckoutView(storeMonitor.transform, 0.44f));
+        Player.RestoreSessionState(true, radioPose, outsideFacing, Player.MaxHealth, 100f);
+        radio.OpenSoundCloudPopup();
+        yield return 0.15f;
+        Require(GymRadioSoundCloudPopup.IsAnyVisible && !tutorialHud.CardVisible,
+            "Tutorial card overlaps the radio menu");
+        Shot("radio-menu", compact: true);
+        UnityEngine.Object.FindAnyObjectByType<GymRadioSoundCloudPopup>().Close();
+        Player.RestoreSessionState(true, outsidePose, outsideFacing, Player.MaxHealth, 100f);
+        yield return 0.15f;
+        Require(tutorialHud.CardVisible, "Tutorial card failed to return after closing radio");
+        Debug.Log("GYMCHAOS_TUTORIAL_RADIO_OCCLUSION_OK");
+    }
+
+    private static void VerifyCheckoutMonitor(GameObject monitor, Vector3 worker, float counterTop)
+    {
+        Bounds bounds = GymShared.CalculateRendererBounds(monitor);
+        Vector3 towardWorker = Vector3.ProjectOnPlane(worker - monitor.transform.position, Vector3.up).normalized;
+        Require(Mathf.Abs(bounds.min.y - counterTop) < 0.018f && bounds.size.y > 0.54f &&
+            Vector3.Dot(monitor.transform.forward, towardWorker) > 0.94f,
+            monitor.name + " has poor support or does not face staff");
+        foreach (Renderer renderer in monitor.GetComponentsInChildren<Renderer>())
+        {
+            if (renderer.sharedMaterial == null || renderer.sharedMaterial.name != "Smoked display") continue;
+            Require(Vector3.Dot(renderer.bounds.center - monitor.transform.position, towardWorker) > 0.07f,
+                monitor.name + " has the display face on the customer side");
+            return;
+        }
+        throw new InvalidOperationException(monitor.name + " is missing its display");
+    }
+
+    private static View CheckoutView(Transform monitor, float lateral)
+    {
+        Vector3 focus = monitor.position + Vector3.up * 0.28f;
+        Vector3 eye = monitor.position + monitor.forward * 1.35f + monitor.right * lateral + Vector3.up * 0.68f;
+        return new View { position = eye, rotation = Quaternion.LookRotation(focus - eye), valid = true };
     }
 
     // ---- G3: menu flow and save lifecycle ----
@@ -1258,7 +1350,7 @@ public static class GymChaosClassSessionPlay
         return new View { position = position, rotation = Quaternion.LookRotation(target - position), valid = true };
     }
 
-    private static void Shot(string label, View view = default)
+    private static void Shot(string label, View view = default, bool compact = false)
     {
         if (!capture) return;
         PlayerMovement player = Player;
@@ -1266,6 +1358,7 @@ public static class GymChaosClassSessionPlay
         Camera source = player.playerCamera;
         int[][] sizes = view.valid
             ? new[] { new[] { 1280, 1280 } }
+            : compact ? new[] { new[] { 1280, 720 } }
             : new[] { new[] { 1920, 1080 }, new[] { 1680, 1050 }, new[] { 2560, 1080 }, new[] { 1280, 720 } };
         Canvas[] canvases = UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None);
         var modes = new RenderMode[canvases.Length];

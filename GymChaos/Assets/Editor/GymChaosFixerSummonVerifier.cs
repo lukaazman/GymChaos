@@ -146,9 +146,17 @@ public static class GymChaosFixerSummonVerifier
             player.LookAtForVerification(receptionHead);
         }
 
+        GymSessionService.BeginNew("bodybuilding");
+        GymVersionedLooks.UnlockForSpeaker("larry");
+        bool unlockedAfterTalk = GymVersionedLooks.IsMemberUnlocked("larry");
         player.PressCallFixerForVerification();
+        bool unlockedWithoutIssue = GymVersionedLooks.IsMemberUnlocked("larry");
+        GymSessionService.AbandonSession();
         yield return 0.5f;
         Require(!fixers.IsVisitActive, "Calling with nothing broken still brought Jolly Dog");
+        Require(!unlockedAfterTalk, "A Larry conversation unlocked POTATO without a reception call");
+        Require(!unlockedWithoutIssue,
+            "A failed reception call unlocked Larry's POTATO version");
 
         // --- break one prop, call at night --------------------------------
         PickupItem movedItem = FindLooseItem(fixers);
@@ -176,8 +184,14 @@ public static class GymChaosFixerSummonVerifier
             "F no longer offers the call once something is broken");
         int floorBefore = PlayCount(GymSoundEffect.FixerFloor);
         int glitterBefore = PlayCount(GymSoundEffect.FixerGlitter);
+        GymSessionService.BeginNew("bodybuilding");
         player.PressCallFixerForVerification();
+        bool unlockedByCall = GymVersionedLooks.IsMemberUnlocked("larry");
+        GymSessionService.AbandonSession();
         Require(fixers.IsVisitActive, "The reception call did not bring Jolly Dog");
+        Require(unlockedByCall,
+            "A successful reception call did not unlock Larry's POTATO version");
+        Debug.Log("GYMCHAOS_LARRY_POTATO_UNLOCK_OK");
         Require(fixers.Summon() == GymFixerDirector.SummonResult.AlreadyHere,
             "A second call during the visit was not refused");
         Require(player.ResolveFActionForVerification() != PlayerMovement.ContextAction.CallFixer,

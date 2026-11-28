@@ -67,6 +67,13 @@ public static class GymChaosEyeBarVerifier
                 string who = bar.name.Replace(" Black Eye Bar", string.Empty);
                 Debug.Log($"GYMCHAOS_EYEBAR_PIERCE identity={who} frontPiercing={pierce} sidePiercing={sidePierce} bandVertices={band}");
                 if (who == "Davie") daviePierce = pierce;
+                if (who == "Goku" && !GymVersionedLooks.IsSlop(BodybuilderIdentity.Goku))
+                {
+                    float width = bar.ConfiguredSize.x;
+                    if (width < 0.30f || width > 0.35f)
+                        throw new InvalidOperationException($"Default Goku's eye bar is {width:F3} m wide.");
+                    Debug.Log($"GYMCHAOS_GOKU_EYEBAR_WIDTH_OK width={width:F3}");
+                }
                 Capture(bar, who);
             }
             if (daviePierce != 0) throw new InvalidOperationException($"Davie's face pokes through the bar ({daviePierce})");
@@ -165,22 +172,45 @@ public static class GymChaosEyeBarVerifier
             camera.transform.LookAt(target);
             RenderTexture rt = new RenderTexture(512, 512, 24);
             camera.targetTexture = rt;
-            camera.Render();
-            RenderTexture.active = rt;
-            Texture2D image = new Texture2D(512, 512, TextureFormat.RGB24, false);
-            image.ReadPixels(new Rect(0, 0, 512, 512), 0, 0);
-            RenderTexture.active = null;
             string directory = Path.Combine(Directory.GetCurrentDirectory(), "..", "Logs", "agent", "eyebar");
             Directory.CreateDirectory(directory);
-            File.WriteAllBytes(Path.Combine(directory, who + (rise > 0.1f ? "_above" : string.Empty) + ".png"),
-                image.EncodeToPNG());
-            UnityEngine.Object.Destroy(image);
+            string view = who + (rise > 0.1f ? "_above" : string.Empty);
+            SaveCapture(camera, Path.Combine(directory, view + ".png"));
+            if (who == "Goku" && !GymVersionedLooks.IsSlop(BodybuilderIdentity.Goku))
+            {
+                MeshRenderer renderer = bar.GetComponent<MeshRenderer>();
+                bool wasEnabled = renderer.enabled;
+                try
+                {
+                    renderer.enabled = false;
+                    SaveCapture(camera, Path.Combine(directory, view + "_reference.png"));
+                }
+                finally
+                {
+                    renderer.enabled = wasEnabled;
+                }
+            }
             camera.targetTexture = null;
             rt.Release();
             UnityEngine.Object.Destroy(rt);
         }
         UnityEngine.Object.Destroy(cameraObject);
         if (!wasActive) fighter.gameObject.SetActive(false);
+    }
+
+    /// <summary>Writes a snapshot using the same camera for the bar and the eye reference.</summary>
+    /// <param name="camera">The positioned capture camera.</param>
+    /// <param name="path">The screenshot path.</param>
+    private static void SaveCapture(Camera camera, string path)
+    {
+        camera.Render();
+        RenderTexture previous = RenderTexture.active;
+        RenderTexture.active = camera.targetTexture;
+        Texture2D image = new Texture2D(512, 512, TextureFormat.RGB24, false);
+        image.ReadPixels(new Rect(0, 0, 512, 512), 0, 0);
+        RenderTexture.active = previous;
+        File.WriteAllBytes(path, image.EncodeToPNG());
+        UnityEngine.Object.Destroy(image);
     }
 }
 #endif

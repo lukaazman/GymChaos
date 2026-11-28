@@ -255,6 +255,7 @@ public static class GymChaosRaceKartVerifier
         GymRaceKart right = SpawnKart("Test Kart R", padTop + new Vector3(0.6f, 0f, 60f), Vector3.back);
         chase.SetKart(left);
         float minGap = float.MaxValue;
+        float headOnOverlap = 0f;
         // Under lane load one frame can cover several fixed steps; sample the
         // head-on contact at a bounded step so the gap is the physics result.
         float savedMaxDelta = Time.maximumDeltaTime;
@@ -265,15 +266,38 @@ public static class GymChaosRaceKartVerifier
             left.Input = new GymRaceDriveInput { Throttle = 1f };
             right.Input = new GymRaceDriveInput { Throttle = 1f };
             minGap = Mathf.Min(minGap, Vector3.Distance(left.Body.position, right.Body.position));
+            headOnOverlap = Mathf.Max(headOnOverlap, BodyOverlap(left, right));
             yield return null;
         }
         Time.maximumDeltaTime = savedMaxDelta;
-        float sum = left.Radius + right.Radius;
         Require(left.KartHits > 0 && right.KartHits > 0, "karts never collided");
-        Require(minGap > sum * 0.75f, $"karts interpenetrated (gap {minGap:F2} < {sum * 0.75f:F2})");
-        Require(Vector3.Dot(left.Body.position - right.Body.position, Vector3.forward) < 0f || Mathf.Abs(left.Body.position.x - right.Body.position.x) > sum * 0.9f,
-            "karts tunnelled through each other");
-        report.Append($"bumpGap={minGap:F2} ");
+        Vector3 separation = left.Body.position - right.Body.position;
+        float sideClearance = left.FootprintHalfExtents.x + right.FootprintHalfExtents.x;
+        Require(headOnOverlap < 0.15f && (separation.z < 0f || Mathf.Abs(separation.x) >= sideClearance - 0.02f),
+            $"head-on contact overlap={headOnOverlap:F3} centreGap={minGap:F3} final={separation.ToString("F3")}");
+        report.Append($"bumpGap={minGap:F2} headOnOverlap={headOnOverlap:F2} ");
+        Object.Destroy(left.gameObject);
+        Object.Destroy(right.gameObject);
+        yield return null;
+
+        // A visible 5 cm bumper gap must stay clear even when the two karts are parked.
+        left = SpawnKart("Clear Bumper A", padTop, Vector3.forward);
+        right = SpawnKart("Clear Bumper B", padTop + Vector3.forward * 3.65f, Vector3.forward);
+        yield return new WaitForFixedUpdate();
+        yield return new WaitForFixedUpdate();
+        Require(left.KartHits == 0 && right.KartHits == 0, "separated bumpers registered a contact");
+        Object.Destroy(right.gameObject);
+        yield return null;
+
+        // Reproduce the spiral overlap with the same horizontal footprint on different decks.
+        float deckGap = GymRaceTrackLayout.SpiralEntryHeight - GymRaceTrackLayout.SpiralExitHeight;
+        right = SpawnKart("Upper Deck Kart", padTop + Vector3.up * deckGap, Vector3.forward);
+        right.SetRemoteDriven();
+        left.Input = new GymRaceDriveInput { Throttle = 1f };
+        yield return new WaitForFixedUpdate();
+        yield return new WaitForFixedUpdate();
+        Require(left.KartHits == 0 && right.KartHits == 0, "upper deck hit a lower kart");
+        report.Append("clearBumpers=ok deckIsolation=ok ");
         Object.Destroy(left.gameObject);
         Object.Destroy(right.gameObject);
         yield return null;
@@ -369,12 +393,39 @@ public static class GymChaosRaceKartVerifier
         yield return null;
         Physics.SyncTransforms();
 
+        // Approach a real barrier bumper-first, using the production wall profile.
+        GymRaceTrackPath road = GymRaceTrackLayout.Main;
+        road.Sample(GymRaceTrackLayout.StartLineDistance + 1f, out Vector3 faceApproach, out _,
+            out Vector3 across, out float roadHalfWidth);
+        Ray aboveRail = new Ray(faceApproach + Vector3.up * (GymRaceTrackBuilder.BarrierHeight + 0.2f), across);
+        foreach (MeshCollider wall in track.WallColliders)
+        {
+            Require(!wall.Raycast(aboveRail, out _, roadHalfWidth + 0.2f), "invisible collider above the concrete rail");
+        }
+        GymRaceKart wallProbe = SpawnKart("Wall Contact Kart", faceApproach, across);
+        wallProbe.AttachTrack(track);
+        float contactBy = Time.time + 2f;
+        WaitForFixedUpdate physicsStep = new WaitForFixedUpdate();
+        while (wallProbe.WallHits == 0 && Time.time < contactBy)
+        {
+            wallProbe.Input = new GymRaceDriveInput { Throttle = 1f };
+            yield return physicsStep;
+        }
+        float faceGap = roadHalfWidth - Vector3.Dot(wallProbe.Body.position - faceApproach, across) -
+            wallProbe.FootprintHalfExtents.y;
+        Require(wallProbe.WallHits > 0 && Mathf.Abs(faceGap) < 0.2f,
+            $"wall contact was {faceGap:F2} m from the visual bumper");
+        report.Append($"wallBumperGap={faceGap:F2} ");
+        Object.Destroy(wallProbe.gameObject);
+        yield return null;
+
         float outerLap = 0f;
         float shortcutLap = 0f;
         for (int run = 0; run < 2; run++)
         {
             Pose slot = GymRaceTrackLayout.GridSlot(0);
             GymRaceKart lapKart = SpawnKart(run == 0 ? "Lap Kart Outer" : "Lap Kart Shortcut", slot.position, Vector3.forward);
+            lapKart.AttachTrack(track);
             GymRaceRacer racer = lapKart.gameObject.AddComponent<GymRaceRacer>();
             GymRaceAIDriver ai = lapKart.gameObject.AddComponent<GymRaceAIDriver>();
             ai.ShortcutChoice = run;
@@ -386,11 +437,12 @@ public static class GymChaosRaceKartVerifier
             int frames = 0;
             int grounded = 0;
             int respawns = 0;
+            bool reversed = false;
             bool usedShortcut = false;
             float raceStart = Time.time;
             while (racer.Crossings < 2 && Time.time - raceStart < 120f)
             {
-                lapKart.Input = ai.Think(Time.time);
+                lapKart.Input = ai.Think(Time.time - raceStart);
                 racer.Tick(Time.time, Time.deltaTime, true);
                 usedShortcut |= racer.OnShortcut;
                 if (racer.NeedsRespawn)
@@ -401,6 +453,7 @@ public static class GymChaosRaceKartVerifier
                 }
                 frames++;
                 if (lapKart.Grounded) grounded++;
+                reversed |= lapKart.ForwardSpeed < -0.5f;
                 yield return null;
             }
             Time.timeScale = 1f;
@@ -408,6 +461,7 @@ public static class GymChaosRaceKartVerifier
             Require(racer.LapTimes.Count == 1, $"run {run} lap times {racer.LapTimes.Count}");
             float groundedRatio = grounded / (float)Mathf.Max(frames, 1);
             Require(respawns == 0, $"run {run} needed {respawns} respawns");
+            Require(!reversed, $"run {run} had to reverse on a clear road");
             Require(groundedRatio > 0.93f, $"run {run} grounded only {groundedRatio:P0}");
             Require(usedShortcut == (run == 1), $"run {run} shortcut use {usedShortcut}");
             if (run == 0) outerLap = racer.LapTimes[0];
@@ -416,15 +470,28 @@ public static class GymChaosRaceKartVerifier
 
             if (run == 1)
             {
-                // Respawn: throw the kart off the track.
+                // An occupied respawn at the closed path's seam must search back around the lap.
+                road.Sample(1f, out Vector3 seam, out Vector3 seamHeading, out Vector3 seamRight, out _);
+                lapKart.Respawn(seam, seamHeading, Vector3.Cross(seamHeading, seamRight).normalized);
+                racer.ResetProgress(Time.time);
                 lapKart.Respawn(lapKart.Body.position + new Vector3(30f, 0f, 30f), Vector3.forward, Vector3.up);
                 yield return Wait(0.3f);
                 racer.Tick(Time.time, Time.deltaTime, true);
                 Require(racer.NeedsRespawn, "off-track kart not flagged for respawn");
+                GymRaceTrackPath savedPath = racer.LastSafeOnShortcut ? GymRaceTrackLayout.Shortcut : GymRaceTrackLayout.Main;
+                float savedDistance = Mathf.Max(0f, racer.LastSafeDistance - (savedPath.Closed ? 4f : 0f));
+                Require(savedPath == road && savedDistance < 0.01f, "did not stage the closed-path respawn seam");
+                savedPath.Sample(savedDistance, out Vector3 occupiedPoint, out Vector3 occupiedHeading, out _, out _);
+                GymRaceKart blocker = SpawnKart("Occupied Respawn", occupiedPoint, occupiedHeading);
+                blocker.SetRemoteDriven();
                 racer.RespawnAtSafePoint();
+                Require(!racer.NeedsRespawn && Vector3.Distance(lapKart.Body.position, blocker.Body.position) > 3f,
+                    "respawn placed the kart inside another vehicle");
+                Object.Destroy(blocker.gameObject);
                 yield return Wait(0.8f);
                 Require(GymRaceTrackLayout.SignedDistanceToRoad(lapKart.Body.position) < 0f && lapKart.Grounded,
                     $"respawn did not land on the road ({lapKart.Body.position})");
+                report.Append("occupiedRespawn=clear ");
             }
             Object.Destroy(lapKart.gameObject);
             yield return null;
@@ -439,6 +506,7 @@ public static class GymChaosRaceKartVerifier
             Pose slot = GymRaceTrackLayout.GridSlot(0);
             GymRaceKart lapKart = SpawnKart("Hard Kart " + run, slot.position, Vector3.forward);
             lapKart.KartStats = GymRaceDirector.ScaleStats(GymRaceKart.Stats.Default, 2);
+            lapKart.AttachTrack(track);
             GymRaceRacer racer = lapKart.gameObject.AddComponent<GymRaceRacer>();
             GymRaceAIDriver ai = lapKart.gameObject.AddComponent<GymRaceAIDriver>();
             ai.ShortcutChoice = 0;
@@ -452,7 +520,7 @@ public static class GymChaosRaceKartVerifier
             float raceStart = Time.time;
             while (racer.Crossings < 2 && Time.time - raceStart < 120f)
             {
-                lapKart.Input = ai.Think(Time.time);
+                lapKart.Input = ai.Think(Time.time - raceStart);
                 racer.Tick(Time.time, Time.deltaTime, true);
                 if (racer.NeedsRespawn)
                 {

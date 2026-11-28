@@ -38,6 +38,8 @@ public static class GymChaosClassSessionVerifier
     /// <summary>Menu flow, save lifecycle and restoration in play mode (G3).</summary>
     public static void Run() => GymChaosClassSessionPlay.Begin("runtime");
 
+    public static void RunFrontOfHouse() => GymChaosClassSessionPlay.Begin("front-of-house");
+
     /// <summary>Per-class appearance, stats and exercise integration in play mode (G4).</summary>
     public static void RunClasses() => GymChaosClassSessionPlay.Begin("classes");
 

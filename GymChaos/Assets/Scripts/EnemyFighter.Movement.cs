@@ -1641,15 +1641,9 @@ public partial class EnemyFighter
             return;
         }
 
-        // Configure() and SetGokuFlightPhysics(false) already freeze the
-        // alive root on Y. Do not rewrite body.position or vertical velocity
-        // every physics step: even a small corrective write fights Rigidbody
-        // interpolation/contact solving and appears as a shake on each step.
-        // Only restore the constraint if another alive-state system removed
-        // it; this branch never runs for corpses because FixedUpdate exits at
-        // the death guard before calling KeepGroundedRoot().
-        RigidbodyConstraints groundedConstraints = body.constraints |
-            RigidbodyConstraints.FreezePositionY;
+        // Angular constraints act in the compound body's inertia space.
+        // Lock all axes so a contact cannot rotate around a tilted axis.
+        RigidbodyConstraints groundedConstraints = body.constraints | GroundedBodyConstraints;
         if (groundedConstraints != body.constraints)
         {
             body.constraints = groundedConstraints;

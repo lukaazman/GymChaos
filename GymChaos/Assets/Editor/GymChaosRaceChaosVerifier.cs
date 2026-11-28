@@ -150,6 +150,8 @@ public static class GymChaosRaceChaosVerifier
         Require(davie != null && davie.gameObject.activeInHierarchy, "Davie missing from the bus");
         Require(!gokuBody.IsGokuFlightActive && gokuBody.AnimationState != MixamoScanRetargetAnimator.MotionState.Flying,
             $"Goku not standing at the countdown ({gokuBody.AnimationState})");
+        GokuAura gokuAura = gokuBody.GetComponent<GokuAura>();
+        Require(gokuAura != null && !gokuAura.IsShowing, "Goku aura is missing or already visible on the grid");
         float gokuGridHeight = gokuBody.transform.position.y - RoadY(goku.Kart);
         Require(Mathf.Abs(gokuGridHeight) < 0.3f, $"Goku stands {gokuGridHeight:F2} m off the road at the grid");
         // Flying hitboxes: armed for the race, tight only once he is airborne.
@@ -270,6 +272,22 @@ public static class GymChaosRaceChaosVerifier
 
         // -------------------------------------------------------------- racing
         while (director.CurrentPhase != GymRaceDirector.Phase.Racing) yield return null;
+        goku.Kart.StartMiniTurbo(0.25f);
+        mine.StartMiniTurbo(0.25f);
+        yield return null;
+        Require(gokuAura.IsShowing, "Goku aura did not start at GO");
+        Require(goku.Kart.MiniTurboTime > 0f && goku.Kart.Visual.Find("Exhaust Flame") == null,
+            "Goku showed vehicle exhaust during mini-turbo");
+        Require(mine.Visual.Find("Exhaust Flame").gameObject.activeInHierarchy,
+            "vehicle mini-turbo has no visible exhaust");
+        goku.Kart.StartBoost(0.25f);
+        mine.StartBoost(0.25f);
+        yield return null;
+        Require(goku.Kart.IsBoosting && goku.Kart.Visual.Find("Exhaust Flame") == null,
+            "Goku showed vehicle exhaust during boost");
+        Require(mine.IsBoosting && mine.Visual.Find("Exhaust Flame").gameObject.activeInHierarchy,
+            "vehicle boost has no visible exhaust");
+        report.Append("gokuExhaust=off vehicleExhaust=on ");
         float go = Time.time;
         float takeoffBy = go + 1.5f;
         bool flying = false;
@@ -280,11 +298,14 @@ public static class GymChaosRaceChaosVerifier
         string worstPair = "-";
         int busDriftSamples = 0;
         int samples = 0;
+        int glowingSamples = 0;
         float flightHitboxes = 1f;
         float startLoop = davieAnimator.VehicleLoopTimeForVerification;
         bool gokuShot = false;
         bool busShot = false;
         float raceEnd = go + 45f;
+        Vector3[] previous = new Vector3[holders.Count];
+        for (int i = 0; i < holders.Count; i++) previous[i] = holders[i].Body.position;
         while (Time.time < raceEnd)
         {
             Require(director.CurrentPhase == GymRaceDirector.Phase.Racing || director.CurrentPhase == GymRaceDirector.Phase.Finishing,
@@ -294,6 +315,7 @@ public static class GymChaosRaceChaosVerifier
             if (flying)
             {
                 samples++;
+                if (gokuAura.IsShowing && gokuAura.CurrentBlend >= 0.99f) glowingSamples++;
                 flightHitboxes = Mathf.Min(flightHitboxes, gokuHitboxes.FlightRadiusScaleFactor);
                 worstRoad = Mathf.Max(worstRoad, GymRaceTrackLayout.SignedDistanceToRoad(goku.Kart.Body.position));
                 maxLift = Mathf.Max(maxLift, gokuBody.transform.position.y - RoadY(goku.Kart));
@@ -325,10 +347,12 @@ public static class GymChaosRaceChaosVerifier
                     float overlap = Overlap(holders[a], bodies[a], holders[b], bodies[b]);
                     if (overlap > 0.28f)
                     {
-                        // Diagnostic only: the claim below stays at 0.3 m.
-                        Debug.Log("GYMCHAOS_CHAOS_OVERLAP_EVENT t=" + (Time.time - go).ToString("F2") +
-                            " depth=" + overlap.ToString("F2") + " " + holders[a].name + "/" + holders[b].name +
-                            " slotA=" + a + " slotB=" + b);
+                        GymRaceKart first = holders[a], second = holders[b];
+                        Vector3 p = first.Body.position, q = second.Body.position;
+                        Debug.Log($"GYMCHAOS_CHAOS_OVERLAP_EVENT t={Time.time - go:F2} depth={overlap:F2} " +
+                            $"{first.name}/{second.name} physics={p:F2}/{q:F2} visual={first.Visual.position:F2}/{second.Visual.position:F2} " +
+                            $"moved={(p - previous[a]).magnitude:F2}/{(q - previous[b]).magnitude:F2} " +
+                            $"normal={first.GroundNormal:F2}/{second.GroundNormal:F2} speed={first.Speed:F1}/{second.Speed:F1}");
                     }
                     if (overlap > worstOverlap)
                     {
@@ -337,10 +361,12 @@ public static class GymChaosRaceChaosVerifier
                     }
                 }
             }
+            for (int i = 0; i < holders.Count; i++) previous[i] = holders[i].Body.position;
             yield return null;
         }
         float loops = (davieAnimator.VehicleLoopTimeForVerification - startLoop) / Mathf.Max(0.01f, davieAnimator.SittingIdleClipLength);
         Require(flying && samples > 100, $"Goku flight samples {samples}");
+        Require(glowingSamples >= samples - 2, $"Goku race aura visible for {glowingSamples}/{samples} flight samples");
         Require(worstRoad < 0.3f, $"Goku left the road by {worstRoad:F2} m");
         Require(maxLift < 0.6f, $"Goku flew {maxLift:F2} m above the road (root)");
         Require(worstFacing > 0.85f, $"Goku faced away from his travel ({worstFacing:F2})");

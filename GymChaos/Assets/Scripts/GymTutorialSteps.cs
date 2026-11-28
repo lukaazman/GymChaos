@@ -77,8 +77,8 @@ public static class GymTutorialSteps
         new GymTutorialStep
         {
             Title = "SPRINT AND JUMP",
-            Line = "Hold SHIFT to sprint, tap SPACE to jump.",
-            Key = "SHIFT + SPACE",
+            Line = "Hold left Shift while moving and press Space.",
+            Key = "L SHIFT + SPACE",
             Target = GymTutorialTarget.Entrance,
             Signal = GymTutorialSignal.SprintAndJump,
             Reward = 10
@@ -103,17 +103,17 @@ public static class GymTutorialSteps
         },
         new GymTutorialStep
         {
-            Title = "FIRST SET",
-            Line = "Pick a station: E to set up, then hit your reps.",
-            Key = "E",
+            Title = "FIRST REP",
+            Line = "Start at a station, then follow its prompt for one rep.",
+            Key = "F",
             Target = GymTutorialTarget.Station,
             Signal = GymTutorialSignal.FirstSet,
             Reward = 30
         },
         new GymTutorialStep
         {
-            Title = "COLLECT",
-            Line = "Earn your first protein.com stamp at the counter.",
+            Title = "PROTEIN COUNTER",
+            Line = "Open the counter menu to collect a visit stamp.",
             Key = "F",
             Target = GymTutorialTarget.Counter,
             Signal = GymTutorialSignal.Collected,
@@ -122,8 +122,8 @@ public static class GymTutorialSteps
         new GymTutorialStep
         {
             Title = "DAILY GOALS",
-            Line = "Open the journal with TAB to see today's goals.",
-            Key = "TAB",
+            Line = "Open the journal to see today's goals.",
+            Key = "TAB / I",
             Target = GymTutorialTarget.None,
             Signal = GymTutorialSignal.JournalSeen,
             Reward = 15
@@ -131,8 +131,8 @@ public static class GymTutorialSteps
         new GymTutorialStep
         {
             Title = "MEET A MEMBER",
-            Line = "Talk to a bodybuilder: F when the prompt shows.",
-            Key = "F",
+            Line = "Approach a bodybuilder and speak when prompted.",
+            Key = "E",
             Target = GymTutorialTarget.Bodybuilder,
             Signal = GymTutorialSignal.MetBodybuilder,
             Reward = 20

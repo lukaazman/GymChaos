@@ -223,6 +223,11 @@ public partial class EnemyFighter
         {
             return false;
         }
+        float speed = GetChaseSpeed() * 0.6f;
+        if (IsGokuGrounded)
+        {
+            speed /= GokuRunBoost;
+        }
         Vector3 center = new Vector3(floorBounds.center.x, body.position.y, floorBounds.center.z);
         if (GymOutdoorBuilder.IsPlayerOutsideGym(body.position) && GymDoorway.Instance != null)
         {
@@ -237,7 +242,7 @@ public partial class EnemyFighter
             currentTarget = previous;
             if (routed)
             {
-                SetAnimatedMovementFromVelocity(GetChaseSpeed() * 0.6f);
+                SetAnimatedMovementFromVelocity(speed);
                 return true;
             }
         }
@@ -255,7 +260,6 @@ public partial class EnemyFighter
         {
             direction = toGoal.normalized;
         }
-        float speed = GetChaseSpeed() * 0.6f;
         ApplyChaseVelocity(direction, speed);
         SetAnimatedMovementFromVelocity(speed);
         return true;
@@ -713,7 +717,9 @@ public partial class EnemyFighter
                     // Police punch fight participants; anyone else only ever
                     // targets a fighter that hurt it (its grudge list).
                     currentFighterTarget.TakeMeleeHit(
-                        impact, EnemyPunchDamage, lightStunDuration, this);
+                        IsGoku() ? impact * GokuPunchPowerBoost : impact,
+                        IsGoku() ? EnemyPunchDamage * GokuPunchPowerBoost : EnemyPunchDamage,
+                        lightStunDuration, this);
                 }
                 else if (playerTarget != null && currentTarget == playerTarget.transform)
                 {
@@ -769,11 +775,10 @@ public partial class EnemyFighter
         }
         return false;
     }
-    // Goku hits like a Saiyan: three times the damage of a gym member and a
-    // knockback that throws the player back with a short hop.
-    public const float GokuPunchDamageMultiplier = 3f;
-    public const float GokuKnockbackMultiplier = 1.8f;
-    private const float GokuKnockbackLift = 2.4f;
+    private const float GokuPunchPowerBoost = 2f;
+    public const float GokuPunchDamageMultiplier = 3f * GokuPunchPowerBoost;
+    public const float GokuKnockbackMultiplier = 1.8f * GokuPunchPowerBoost;
+    private const float GokuKnockbackLift = 2.4f * GokuPunchPowerBoost;
 
     internal float GetPlayerPunchDamage()
     {
@@ -918,7 +923,6 @@ public partial class EnemyFighter
         {
             health = Mathf.Clamp(health - damage, 0f, maxHealth);
             body.AddForce(impulse, ForceMode.Impulse);
-            body.AddTorque(Random.onUnitSphere * 3f, ForceMode.Impulse);
             stunnedUntilTime = Mathf.Max(stunnedUntilTime, Time.time + stunDuration);
         }
         else

@@ -27,6 +27,7 @@ public static class GymChaosVisualRebuildVerifier
     private static Transform vehicleModel;
     private static float vehicleLength;
     private static int targetIndex;
+    private static double targetSearchAt = -1d;
     private static int policePhase;
     private static double policeAt;
     private static Transform policeModel;
@@ -196,8 +197,12 @@ public static class GymChaosVisualRebuildVerifier
                     vehicle = FindRebuildTarget(targetIndex);
                     if (vehicle == null)
                     {
+                        // The cloud and the parked car spawn on their own schedule.
+                        if (targetSearchAt < 0d) targetSearchAt = Time.timeAsDouble;
+                        if (Time.timeAsDouble - targetSearchAt < 30d) return;
                         throw new InvalidOperationException("no " + TargetName(targetIndex) + " to swap");
                     }
+                    targetSearchAt = -1d;
                     if (!vehicle.gameObject.activeInHierarchy) vehicle.gameObject.SetActive(true);
                     vehiclePosition = vehicle.transform.position;
                     ogVehicleAsset = vehicle.VisualAssetForVerification ?? string.Empty;

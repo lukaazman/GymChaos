@@ -902,6 +902,12 @@ public sealed partial class GymVisitorAgent : MonoBehaviour
 		{
 			route[i].y = fighter.transform.position.y;
 		}
+		if (lockerVisitWaypoints.Length > route.Length && lockerVisitWaypointIndex >= last - 1)
+		{
+			// A visitor on the locker side must return to the cross aisle before turning toward a bench.
+			lockerVisitWaypointIndex = route.Length - 2;
+			route[lockerVisitWaypointIndex] = lockerVisitWaypoints[last - 1];
+		}
 		lockerVisitWaypoints = route;
 		lockerVisitWaypointIndex = Mathf.Min(lockerVisitWaypointIndex, route.Length - 1);
 		lockerVisitTarget = route[route.Length - 1];

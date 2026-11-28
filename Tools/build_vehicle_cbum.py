@@ -35,7 +35,6 @@ SPEC = {
                    "a_y": -0.70, "roof_front": -0.05, "roof_rear": 0.85, "c_y": 1.62,
                    "posts": [0.55], "pillar": 0.07},
     "seat": {"x": 0.42, "y": -0.05, "floor": 0.38, "rear": 0.75},
-    "underbody": {"hw": 0.9, "front": 1.15, "rear": 0.4, "bottom": 0.05},
     "interior": {"floor": "121214", "seat": "1E1E21", "accent": "A3141C", "dash": "141416",
                  "screen": "0A0D11", "wheel": "121213"},
     "wheels": {"front_y": -1.62, "rear_y": 1.6, "radius": 0.4, "width": 0.32, "x": 0.86,

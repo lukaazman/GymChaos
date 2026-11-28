@@ -12,7 +12,6 @@ public sealed class GymTutorialDirector : MonoBehaviour
     public const float SpawnDistanceFromDoor = 6f;
     public const float WalkDistance = 6f;
     public const float LookDegrees = 120f;
-    public const float InsideDistance = 5f;
     public const float SignDistance = 5f;
 
     private GymExperienceService service;
@@ -25,7 +24,6 @@ public sealed class GymTutorialDirector : MonoBehaviour
     private float yawSeen;
     private float lastYaw;
     private Vector3 walkStart;
-    private bool spawnApplied;
     private bool wasActive;
     private bool completionAnnounced;
 
@@ -38,7 +36,12 @@ public sealed class GymTutorialDirector : MonoBehaviour
 
     // The lesson is a local, solo thing: a co-op room leaves both players alone,
     // and the race HUD owns the screen while a race runs.
-    public bool Active => IsActive(State) && !GymNetSession.InRoom && !GymRaceDirector.IsRaceActive;
+    public bool Active => GymArenaBootstrap.IsGameplayStarted && IsActive(State) &&
+        !GymNetSession.InRoom && !GymRaceDirector.IsRaceActive;
+    public bool ShowGuidance => Active && player != null &&
+        !player.IsDead && !player.IsExercising && !player.IsCinematicLocked &&
+        !PlayerMovement.PointerOwnedByInterface && !GymDialogueDirector.IsDialogueActive &&
+        !GymProgressionJournal.CompletionPending;
 
     public bool HasTarget { get; private set; }
     public Vector3 TargetPoint { get; private set; }
@@ -178,14 +181,8 @@ public sealed class GymTutorialDirector : MonoBehaviour
         {
             BeginStep(step);
         }
-        // A loaded character with a saved spawn stays there; only a fresh start goes to the tutorial spot.
-        if (!spawnApplied && Step <= 4 && !(GymSessionService.Active != null && GymSessionService.Active.hasSpawn))
-        {
-            spawnApplied = true;
-            ApplySpawn();
-        }
-
-        HasTarget = TryResolveTarget(step.Target, out Vector3 point);
+        Vector3 point = default;
+        HasTarget = ShowGuidance && TryResolveTarget(step.Target, out point);
         if (HasTarget && marker != null)
         {
             marker.Show(point, player.transform.position);
@@ -237,7 +234,7 @@ public sealed class GymTutorialDirector : MonoBehaviour
             }
             case GymTutorialSignal.SprintAndJump:
             {
-                bool sprinted = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+                bool sprinted = Input.GetKey(KeyCode.LeftShift);
                 bool jumped = player.JumpSoundCountForVerification > jumpBaseline;
                 if (sprinted && jumped)
                 {
@@ -254,12 +251,6 @@ public sealed class GymTutorialDirector : MonoBehaviour
                 {
                     Complete(GymTutorialSignal.WentInside);
                     break;
-                }
-                GymDoorway door = GymDoorway.Instance;
-                if (door != null &&
-                    Vector3.Distance(player.transform.position, door.InteriorPoint) < InsideDistance)
-                {
-                    Complete(GymTutorialSignal.WentInside);
                 }
                 break;
             }
@@ -281,7 +272,7 @@ public sealed class GymTutorialDirector : MonoBehaviour
             }
             case GymTutorialSignal.Collected:
             {
-                if (State.loyaltyStamps > 0)
+                if (State.loyaltyVisitDay > 0)
                 {
                     Complete(GymTutorialSignal.Collected);
                 }
@@ -381,34 +372,6 @@ public sealed class GymTutorialDirector : MonoBehaviour
         return true;
     }
 
-    private void ApplySpawn()
-    {
-        if (player == null || !TryGetSpawnPose(out Vector3 position, out Quaternion rotation))
-        {
-            return;
-        }
-        Vector3 current = player.transform.position;
-        position.y = current.y;
-        if (Vector3.Distance(current, position) < 1f)
-        {
-            return;
-        }
-        CharacterController controller = player.GetComponent<CharacterController>();
-        if (controller != null)
-        {
-            controller.enabled = false;
-            player.transform.SetPositionAndRotation(position, rotation);
-            controller.enabled = true;
-        }
-        else
-        {
-            player.transform.SetPositionAndRotation(position, rotation);
-        }
-        Debug.Log($"GYMCHAOS_TUTORIAL_SPAWN position={position} facing={rotation.eulerAngles.y:F0}", this);
-        // The spawn turn is not the player looking around.
-        lastYaw = player.transform.eulerAngles.y;
-    }
-
     /// <summary>Anchor for the current step's target; false when the step has none in the scene.</summary>
     public bool TryResolveTarget(GymTutorialTarget kind, out Vector3 point)
     {
@@ -424,7 +387,8 @@ public sealed class GymTutorialDirector : MonoBehaviour
                 }
                 bool inside = Vector3.Distance(player.transform.position, door.InteriorPoint) <
                     Vector3.Distance(player.transform.position, door.ExteriorPoint);
-                point = inside ? door.InteriorPoint : door.ExteriorPoint;
+                point = inside || Current?.Signal == GymTutorialSignal.WentInside
+                    ? door.InteriorPoint : door.ExteriorPoint;
                 return true;
             }
             case GymTutorialTarget.Locker:
@@ -570,7 +534,10 @@ public sealed class GymTutorialDirector : MonoBehaviour
     /// and every entrance count: the lesson is "get inside", not "use one door".
     /// </summary>
     public static bool IsInsideGym(Vector3 position) =>
-        !GymOutdoorBuilder.IsPlayerOutsideGym(position);
+        GymBackRoomBuilder.IsInsideRoom(position) ||
+        (GymInteriorBuilder.TryGetMainGymBounds(out Bounds bounds) &&
+            position.x >= bounds.min.x && position.x <= bounds.max.x &&
+            position.z >= bounds.min.z && position.z <= bounds.max.z);
 
     /// <summary>Walking distance on the floor; height above the target never inflates it.</summary>
     public static float FlatDistance(Vector3 from, Vector3 to)

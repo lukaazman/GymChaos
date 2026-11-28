@@ -200,8 +200,10 @@ public sealed class BodybuilderEnemyVisual : MonoBehaviour
         {
             Vector3[] world = new Vector3[vertices.Length];
             for (int i = 0; i < vertices.Length; i++) world[i] = visualRoot.TransformPoint(vertices[i]);
+            float maximumWidth = identity == BodybuilderIdentity.Goku && !GymVersionedLooks.IsSlop(identity)
+                ? DefaultGokuEyeBarWidth : float.PositiveInfinity;
             importedProfile = FitShellToFace(
-                OnEyeAnchor(importedProfile, rig.Head, eyeAnchor), rig.Head, eyeAnchor, world);
+                OnEyeAnchor(importedProfile, rig.Head, eyeAnchor), rig.Head, eyeAnchor, world, maximumWidth);
         }
         if (neutralNpc)
         {
@@ -220,6 +222,8 @@ public sealed class BodybuilderEnemyVisual : MonoBehaviour
     public const string EyeAnchorName = "EyeAnchor";
     // Off the skin, so the curved bar never cuts into the nose bridge.
     private const float EyeAnchorPush = 0.006f;
+    /// <summary>Matches the other members' eye-bar widths in world metres.</summary>
+    private const float DefaultGokuEyeBarWidth = 0.33f;
 
     /// <summary>
     /// Remade characters carry an authored EyeAnchor on the head bone (centre
@@ -243,14 +247,21 @@ public sealed class BodybuilderEnemyVisual : MonoBehaviour
     /// within 69 degrees of straight ahead lies inside its curve (the same
     /// test GymChaosEyeBarVerifier applies).
     /// </summary>
+    /// <param name="profile">The measured shell profile.</param>
+    /// <param name="head">The head bone that drives the shell.</param>
+    /// <param name="anchor">The authored eye-line position.</param>
+    /// <param name="worldVertices">The deformed body vertices in world space.</param>
+    /// <param name="maximumWidth">The maximum shell width in world metres.</param>
+    /// <returns>The fitted shell profile.</returns>
     public static FaceCensorProfile FitShellToFace(
-        FaceCensorProfile profile, Transform head, Transform anchor, Vector3[] worldVertices)
+        FaceCensorProfile profile, Transform head, Transform anchor, Vector3[] worldVertices,
+        float maximumWidth = float.PositiveInfinity)
     {
         Quaternion rotation = head.rotation * Quaternion.Euler(profile.LocalEulerAngles);
         Quaternion inverse = Quaternion.Inverse(rotation);
         Vector3 forward = rotation * Vector3.forward;
         float halfHeight = profile.Size.y * 0.5f;
-        float baseHalfWidth = Mathf.Max(0.01f, profile.Size.x * 0.5f);
+        float baseHalfWidth = Mathf.Max(0.01f, Mathf.Min(profile.Size.x, maximumWidth) * 0.5f);
         float depth = profile.FaceDepth;
         Vector3 centre = anchor.position - forward * (depth - EyeAnchorPush);
         // Front: nothing near the middle of the band may stand ahead of it.
@@ -273,7 +284,7 @@ public sealed class BodybuilderEnemyVisual : MonoBehaviour
             float nz = Mathf.Min(local.z / depth, 0.999f);
             halfWidth = Mathf.Max(halfWidth, Mathf.Abs(local.x) / Mathf.Sqrt(1f - nz * nz) + 0.002f);
         }
-        halfWidth = Mathf.Min(halfWidth, baseHalfWidth * 1.8f);
+        halfWidth = Mathf.Min(halfWidth, baseHalfWidth * 1.8f, maximumWidth * 0.5f);
         profile.FaceDepth = depth;
         profile.Size = new Vector2(halfWidth * 2f, profile.Size.y);
         profile.LocalPosition = head.InverseTransformPoint(centre);
@@ -1034,7 +1045,7 @@ public sealed class BodybuilderEnemyVisual : MonoBehaviour
             {
                 aura = gameObject.AddComponent<GokuAura>();
             }
-            aura.Configure(renderer);
+            aura.Configure(renderer, rig);
         }
 
         if (neutralNpc)

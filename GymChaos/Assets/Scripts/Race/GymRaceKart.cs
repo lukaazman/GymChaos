@@ -6,7 +6,7 @@ using UnityEngine;
 /// Arcade kart: a frictionless physics sphere that the controller drives at
 /// velocity level, with a separately steered heading. The vehicle visual
 /// follows the sphere, aligned to the road normal, and swings out while
-/// drifting. Karts bump each other through ordinary sphere collisions.
+/// drifting. Race contacts use the fitted body profile.
 /// </summary>
 [RequireComponent(typeof(Rigidbody), typeof(SphereCollider))]
 public sealed class GymRaceKart : MonoBehaviour
@@ -51,10 +51,7 @@ public sealed class GymRaceKart : MonoBehaviour
     private const float StickForce = 22f;
     private const float WallSpeedKeep = 0.72f;
     private const float SpinDeceleration = 26f;
-    // The drawn body trails the physics body by one interpolated step and leans
-    // into drifts; the contact box keeps this much air so the drawn ones never meet.
-    private const float ContactSkin = 0.08f;
-    // Body-box depenetration given as velocity on the step it is found. It is
+    // Body depenetration given as velocity on the step it is found. It is
     // taken back on the next step: a push kept as speed launched rammed karts
     // (Goku went from 43 to 109 m/s and flew off the road).
     private Vector3 pushVelocity;
@@ -67,6 +64,7 @@ public sealed class GymRaceKart : MonoBehaviour
     private Vector3 writtenVelocity;
     private const float RoadBounce = 0.18f;
     private const float GhostLiftMargin = 0.5f;
+    private const float MaxCornerCut = 0.14f;
     // Sphere actually on the road, not just within the probe's reach: only then
     // does the stick force hold it; above the road gravity alone brings it down.
     private bool touching;
@@ -112,6 +110,8 @@ public sealed class GymRaceKart : MonoBehaviour
 
     private Rigidbody body;
     private SphereCollider sphere;
+    private GymRaceTrack track;
+    private Transform wallProfile;
     /// <summary>Half width/length of the body box the solver separates, for gates.</summary>
     public Vector2 FootprintForVerification => footprintHalf;
     public Vector2 FootprintCenterForVerification => footprintCenter;
@@ -148,14 +148,16 @@ public sealed class GymRaceKart : MonoBehaviour
     public float VisualDriftAngle => driftVisual;
     public int WallHits { get; private set; }
     public int KartHits { get; private set; }
-    // Away from the kart this one touches; the drive code sets the velocity
-    // every step, so without this it keeps pushing into the other kart.
-    private Vector3 kartContactNormal;
+    // Rate limit the effects while a pair remains in contact.
     private float kartContactUntil;
     // Body box in the visual's frame (centre x/z, half width, half length):
     // drifting swings it out past the sphere, so karts also keep these apart.
     private Vector2 footprintCenter;
     private Vector2 footprintHalf;
+    private float footprintCenterY;
+    private float footprintHalfHeight;
+    private float footprintCorner;
+    private float footprintReach;
     private Vector3 bodyFacing = Vector3.forward;
     public Vector2 FootprintHalfExtents => footprintHalf;
 
@@ -174,6 +176,14 @@ public sealed class GymRaceKart : MonoBehaviour
         {
             kart.AttachVisual(visual);
         }
+        for (int i = 0; i < All.Count; i++)
+        {
+            GymRaceKart other = All[i];
+            if (other != kart && other.sphere != null)
+            {
+                Physics.IgnoreCollision(collider, other.sphere);
+            }
+        }
         return kart;
     }
 
@@ -187,13 +197,13 @@ public sealed class GymRaceKart : MonoBehaviour
         body.useGravity = true;
         body.interpolation = RigidbodyInterpolation.Interpolate;
         body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-        // Head-on kart hits at closing speeds near 60 m/s: extra solver passes
-        // keep the spheres from sinking into each other on the contact step.
+        // A drifting wall profile can touch on more than one face at once.
         body.solverIterations = 12;
         body.solverVelocityIterations = 4;
         body.constraints = RigidbodyConstraints.FreezeRotation;
         sphere.radius = KartStats.Radius;
-        sphere.material = new PhysicsMaterial("Race Kart")
+        SetFootprint(KartStats.Radius, KartStats.Radius, KartStats.Radius, KartStats.Radius);
+        if (sphere.sharedMaterial == null) sphere.sharedMaterial = new PhysicsMaterial("Race Kart")
         {
             dynamicFriction = 0f,
             staticFriction = 0f,
@@ -211,11 +221,15 @@ public sealed class GymRaceKart : MonoBehaviour
         MeasureFootprint();
     }
 
-    /// <summary>Body box for kart-to-kart contact, for visuals without renderers (Goku).</summary>
-    public void SetFootprint(float halfWidth, float halfLength)
+    /// <summary>Sets the body profile for a racer whose anchor has no vehicle mesh.</summary>
+    public void SetFootprint(float halfWidth, float halfLength, float centerY, float halfHeight)
     {
         footprintCenter = Vector2.zero;
         footprintHalf = new Vector2(halfWidth, halfLength);
+        footprintCenterY = centerY;
+        footprintHalfHeight = halfHeight;
+        footprintCorner = Mathf.Min(MaxCornerCut, Mathf.Min(halfWidth, halfLength) * 0.12f);
+        footprintReach = footprintHalf.magnitude;
     }
 
     private void MeasureFootprint()
@@ -227,10 +241,10 @@ public sealed class GymRaceKart : MonoBehaviour
         // made the contact box grow and shrink with the animation. It also read
         // smaller than the live car, so the solver separated a box that was not
         // the body that gets drawn.
-        foreach (Renderer renderer in Visual.GetComponentsInChildren<Renderer>(true))
+        Renderer[] renderers = Visual.GetComponentsInChildren<Renderer>();
+        foreach (Renderer renderer in renderers)
         {
-            if (!renderer.enabled || renderer is ParticleSystemRenderer ||
-                renderer is TrailRenderer || renderer is LineRenderer) continue;
+            if (!HasVehicleGeometry(renderer)) continue;
             Bounds mesh = renderer.localBounds;
             for (int i = 0; i < 8; i++)
             {
@@ -245,14 +259,99 @@ public sealed class GymRaceKart : MonoBehaviour
         // The solver works in world metres: the vehicle model is scaled to its real
         // size, so its local box has to be carried through that scale.
         Vector3 scale = Visual.lossyScale;
-        Vector2 world = new Vector2(Mathf.Abs(scale.x), Mathf.Abs(scale.z));
-        // Mesh boxes are the drawn body, not a rotated AABB: a shrink here let the
-        // visible bodies overlap before the solver saw contact.
-        if (any) footprintHalf = new Vector2(local.extents.x * world.x, local.extents.z * world.y);
-        else footprintHalf = Vector2.one * KartStats.Radius;
-        footprintCenter = any
-            ? new Vector2(local.center.x * world.x, local.center.z * world.y)
-            : Vector2.zero;
+        if (!any) return;
+        footprintHalf = new Vector2(local.extents.x * Mathf.Abs(scale.x), local.extents.z * Mathf.Abs(scale.z));
+        footprintCenter = new Vector2(local.center.x * scale.x, local.center.z * scale.z);
+        footprintCenterY = local.center.y * scale.y;
+        footprintHalfHeight = local.extents.y * Mathf.Abs(scale.y);
+        footprintCorner = MeasureCornerCut(renderers, scale);
+        footprintReach = footprintHalf.magnitude + footprintCenter.magnitude;
+    }
+
+    /// <summary>True for visible vehicle geometry used to fit the profile.</summary>
+    private static bool HasVehicleGeometry(Renderer renderer) =>
+        renderer.enabled && (renderer is MeshRenderer || renderer is SkinnedMeshRenderer) &&
+        renderer.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+
+    /// <summary>Measures how much of the bounding rectangle can be clipped without removing any body vertices.</summary>
+    private float MeasureCornerCut(Renderer[] renderers, Vector3 scale)
+    {
+        float cut = Mathf.Min(MaxCornerCut, Mathf.Min(footprintHalf.x, footprintHalf.y) * 0.12f);
+        List<Vector3> vertices = new List<Vector3>(256);
+        Matrix4x4 toHolder = Visual.worldToLocalMatrix;
+        foreach (Renderer renderer in renderers)
+        {
+            if (!HasVehicleGeometry(renderer)) continue;
+            Mesh mesh = renderer is SkinnedMeshRenderer skinned ? skinned.sharedMesh :
+                renderer.TryGetComponent(out MeshFilter filter) ? filter.sharedMesh : null;
+            if (mesh == null || !mesh.isReadable) return 0f;
+            mesh.GetVertices(vertices);
+            Matrix4x4 toLocal = toHolder * renderer.localToWorldMatrix;
+            foreach (Vector3 vertex in vertices)
+            {
+                Vector3 local = toLocal.MultiplyPoint3x4(vertex);
+                float x = footprintHalf.x - Mathf.Abs(local.x * scale.x - footprintCenter.x);
+                float z = footprintHalf.y - Mathf.Abs(local.z * scale.z - footprintCenter.y);
+                cut = Mathf.Min(cut, x + z);
+                if (cut <= 0.001f) return 0f;
+            }
+        }
+        return cut;
+    }
+
+    /// <summary>Separates the road-support sphere from the body that meets the track walls.</summary>
+    public void AttachTrack(GymRaceTrack raceTrack)
+    {
+        track = raceTrack;
+        foreach (MeshCollider wall in raceTrack.WallColliders)
+        {
+            Physics.IgnoreCollision(sphere, wall);
+        }
+        if (RemoteDriven) return;
+
+        wallProfile = new GameObject("Race Wall Contact").transform;
+        wallProfile.SetParent(transform, false);
+        // Two crossed boxes retain bumper and flank reach, leaving the rounded corners free.
+        AddWallBox(footprintHalf.x, footprintHalf.y - footprintCorner);
+        if (footprintCorner > 0f) AddWallBox(footprintHalf.x - footprintCorner, footprintHalf.y);
+        UpdateWallProfile(heading, 0f);
+    }
+
+    /// <summary>Adds a wall-only box using a shape supported by sweep-based CCD.</summary>
+    private void AddWallBox(float halfWidth, float halfLength)
+    {
+        BoxCollider box = wallProfile.gameObject.AddComponent<BoxCollider>();
+        box.size = 2f * new Vector3(halfWidth, footprintHalfHeight, halfLength);
+        box.excludeLayers = ~(1 << GymRaceTrackBuilder.RaceTrackLayer);
+        box.layerOverridePriority = 1;
+        box.sharedMaterial = sphere.sharedMaterial;
+        foreach (MeshCollider road in track.RoadColliders)
+        {
+            Physics.IgnoreCollision(box, road);
+        }
+    }
+
+    /// <summary>Aligns the wall profile with the banked road and the predicted drift angle.</summary>
+    private void UpdateWallProfile(Vector3 facing, float dt)
+    {
+        if (wallProfile == null) return;
+        Quaternion rotation = ContactRotation(facing, dt);
+        Vector3 offset = new Vector3(footprintCenter.x, footprintCenterY, footprintCenter.y);
+        wallProfile.SetLocalPositionAndRotation(rotation * offset - GroundNormal * KartStats.Radius, rotation);
+    }
+
+    /// <summary>Uses the same bank and steering lean as the drawn vehicle.</summary>
+    private Quaternion ContactRotation(Vector3 facing, float dt)
+    {
+        float steer = Mathf.Lerp(steerVisual, Mathf.Clamp(Input.Steer, -1f, 1f), 1f - Mathf.Exp(-dt * 8f));
+        return Quaternion.LookRotation(Vector3.ProjectOnPlane(facing, GroundNormal), GroundNormal) *
+            Quaternion.Euler(0f, 0f, BodyRoll(steer));
+    }
+
+    /// <summary>Returns the body lean shared by contact and rendering.</summary>
+    private float BodyRoll(float steer)
+    {
+        return -steer * 3f - (IsDrifting ? DriftDirection * 5f : 0f);
     }
 
     /// <summary>Ignore collisions between this sphere and every collider of the given roots (drivers, cabins).</summary>
@@ -411,6 +510,8 @@ public sealed class GymRaceKart : MonoBehaviour
         bool spinning = SpinTime > 0f;
         UpdateDrift(vF, dt);
         Steer(vF, n, dt);
+        Vector3 contactFacing = PredictedFacing(dt);
+        UpdateWallProfile(contactFacing, dt);
         forward = Vector3.ProjectOnPlane(heading, n).normalized;
         right = Vector3.Cross(n, forward).normalized;
         // Re-read the velocity on the turned axes: grip, not the steering,
@@ -467,37 +568,25 @@ public sealed class GymRaceKart : MonoBehaviour
             // Exponential side grip: steady slip angle is atan(yaw rate / grip).
             vR *= Mathf.Exp(-(IsDrifting ? DriftGrip : KartStats.Grip) * dt);
             velocity = forward * vF + right * vR + n * vN;
-            velocity = LimitClosingSpeed(velocity, dt);
-            velocity = SeparateBodies(velocity, dt);
-            if (Time.fixedTime < kartContactUntil)
-            {
-                float into = Vector3.Dot(velocity, kartContactNormal);
-                if (into < 0f)
-                {
-                    velocity -= kartContactNormal * into;
-                }
-            }
-            body.linearVelocity = velocity;
-            writtenVelocity = velocity;
             body.AddForce(touching ? -n * StickForce : Physics.gravity * 0.6f, ForceMode.Acceleration);
         }
         else
         {
             AirTime += dt;
-            writtenVelocity = body.linearVelocity;
             body.AddForce(Physics.gravity * 0.6f, ForceMode.Acceleration);
         }
+        velocity = SeparateBodies(velocity, contactFacing, dt);
+        body.linearVelocity = velocity;
+        writtenVelocity = velocity;
         ForwardSpeed = vF;
         boostRequested = false;
     }
 
     private void ProbeGround()
     {
-        int mask = 1 << GymRaceTrackBuilder.RaceTrackLayer;
         Vector3 down = -GroundNormal;
         float reach = KartStats.Radius + 0.45f;
-        if (Physics.Raycast(body.position, down, out RaycastHit hit, reach, mask, QueryTriggerInteraction.Ignore) &&
-            hit.normal.y > 0.55f)
+        if (FindRoad(new Ray(body.position, down), reach, out RaycastHit hit))
         {
             Grounded = true;
             touching = hit.distance <= KartStats.Radius + 0.06f;
@@ -508,6 +597,26 @@ public sealed class GymRaceKart : MonoBehaviour
         Grounded = false;
         touching = false;
         GroundNormal = Vector3.Slerp(GroundNormal, Vector3.up, 0.06f).normalized;
+    }
+
+    /// <summary>Probes the road decks without treating a nearby barrier face as ground.</summary>
+    private bool FindRoad(Ray ray, float reach, out RaycastHit hit)
+    {
+        if (track == null)
+        {
+            int mask = 1 << GymRaceTrackBuilder.RaceTrackLayer;
+            return Physics.Raycast(ray, out hit, reach, mask, QueryTriggerInteraction.Ignore) && hit.normal.y > 0.55f;
+        }
+        hit = default;
+        foreach (MeshCollider road in track.RoadColliders)
+        {
+            if (road.Raycast(ray, out RaycastHit candidate, reach) && candidate.normal.y > 0.55f)
+            {
+                hit = candidate;
+                reach = candidate.distance;
+            }
+        }
+        return hit.collider != null;
     }
 
     private void UpdateDrift(float vF, float dt)
@@ -679,6 +788,10 @@ public sealed class GymRaceKart : MonoBehaviour
         BoostTime = 0f;
         MiniTurboTime = 0f;
         SpinTime = 0f;
+        Input = default;
+        boostRequested = false;
+        driftVisual = 0f;
+        steerVisual = 0f;
         pushVelocity = Vector3.zero;
         writtenVelocity = Vector3.zero;
         heading = Vector3.ProjectOnPlane(forward, Vector3.up).normalized;
@@ -699,90 +812,45 @@ public sealed class GymRaceKart : MonoBehaviour
             body.linearVelocity = Vector3.zero;
         }
         UpdateVisual(1f);
+        UpdateWallProfile(heading, 0f);
+    }
+
+    /// <summary>Checks the full body at a respawn point against the other racers.</summary>
+    internal bool CanRespawnAt(Vector3 roadPoint, Vector3 forward, Vector3 up)
+    {
+        Vector3 position = roadPoint + up * (Radius + 0.05f);
+        Vector3 headingOnRoad = Vector3.ProjectOnPlane(new Vector3(forward.x, 0f, forward.z), up);
+        ContactPose spot = new ContactPose(this, position, up, Quaternion.LookRotation(headingOnRoad, up));
+        float dt = Time.fixedDeltaTime;
+        for (int i = 0; i < All.Count; i++)
+        {
+            GymRaceKart other = All[i];
+            if (other == this || other.body == null) continue;
+            Vector3 facing = other.RemoteDriven ? other.bodyFacing : other.PredictedFacing(dt);
+            ContactPose rival = new ContactPose(other, facing, dt);
+            Vector3 travel = other.RemoteDriven ? other.remoteHeading * other.remoteSpeed : other.body.linearVelocity;
+            if (ContactDepth(in spot, in rival, Vector3.zero, out _, out _) > 0f ||
+                ContactDepth(in spot, in rival, -travel * dt, out _, out _) > 0f) return false;
+        }
+        return true;
     }
 
     private void OnCollisionEnter(Collision collision)
     {
-        GymRaceKart other = collision.rigidbody != null ? collision.rigidbody.GetComponent<GymRaceKart>() : null;
         Vector3 point = collision.contactCount > 0 ? collision.GetContact(0).point : transform.position;
         Vector3 normal = collision.contactCount > 0 ? collision.GetContact(0).normal : Vector3.up;
-        float strength = collision.relativeVelocity.magnitude;
-        if (other != null)
-        {
-            NoteKartContact(other);
-            KartHits++;
-            Bumped?.Invoke(point, strength, other);
-            return;
-        }
         if (collision.gameObject.layer == GymRaceTrackBuilder.RaceTrackLayer && Vector3.Dot(normal, GroundNormal) < 0.5f)
         {
             WallHits++;
             body.linearVelocity *= WallSpeedKeepAfterImpact;
-            Bumped?.Invoke(point, strength, null);
+            Bumped?.Invoke(point, collision.relativeVelocity.magnitude, null);
         }
     }
 
-    private void OnCollisionStay(Collision collision)
+    /// <summary>Resolves contacts whose fitted profiles meet during this physics step.</summary>
+    private Vector3 SeparateBodies(Vector3 velocity, Vector3 facing, float dt)
     {
-        GymRaceKart other = collision.rigidbody != null ? collision.rigidbody.GetComponent<GymRaceKart>() : null;
-        if (other != null)
-        {
-            NoteKartContact(other);
-        }
-    }
-
-    /// <summary>
-    /// Head-on karts close at up to 60 m/s, more than a sphere radius per
-    /// step: each kart takes half of any closing speed that would carry the
-    /// pair past touching within this step, so they meet instead of overlap.
-    /// </summary>
-    private Vector3 LimitClosingSpeed(Vector3 velocity, float dt)
-    {
-        for (int i = 0; i < All.Count; i++)
-        {
-            GymRaceKart other = All[i];
-            if (other == this || other.body == null || other.sphere == null)
-            {
-                continue;
-            }
-            other.TakeBackPush();
-            Vector3 offset = Vector3.ProjectOnPlane(other.body.position - body.position, GroundNormal);
-            float distance = offset.magnitude;
-            float touching = sphere.radius + other.sphere.radius;
-            if (distance < 1e-3f || distance > touching + 6f)
-            {
-                continue;
-            }
-            Vector3 direction = offset / distance;
-            float closing = Vector3.Dot(velocity - other.body.linearVelocity, direction);
-            float allowed = Mathf.Max(0f, distance - touching) / Mathf.Max(dt, 1e-4f);
-            if (closing > allowed)
-            {
-                // Chaos: the kart doing the hitting keeps every metre per second
-                // it brought. Taking the closing speed off it made a ram feel
-                // like a wall, so the whole closing speed goes onto the kart
-                // that was hit, which is also what keeps the pair from sharing
-                // the same space for a step.
-                if (RamSelfPushScale <= 0f && other.body != null && !other.RemoteDriven)
-                {
-                    other.body.linearVelocity -= direction * ((closing - allowed) * 0.5f);
-                }
-                else
-                {
-                    velocity -= direction * ((closing - allowed) * 0.5f);
-                }
-            }
-        }
-        return velocity;
-    }
-
-    /// <summary>
-    /// The sphere only covers the middle of a car; a drifting body swings
-    /// its ends out past it. Where the two body boxes would overlap after
-    /// this step, each kart takes half the push that keeps them touching.
-    /// </summary>
-    private Vector3 SeparateBodies(Vector3 velocity, float dt)
-    {
+        ContactPose own = new ContactPose(this, facing, dt);
         for (int i = 0; i < All.Count; i++)
         {
             GymRaceKart other = All[i];
@@ -791,8 +859,13 @@ public sealed class GymRaceKart : MonoBehaviour
                 continue;
             }
             other.TakeBackPush();
-            Vector3 otherVelocity = other.RemoteDriven ? Vector3.zero : other.body.linearVelocity;
-            float depth = Penetration(body.position + velocity * dt, PredictedFacing(dt), other, other.body.position + otherVelocity * dt, out Vector3 normal);
+            Vector3 otherVelocity = other.RemoteDriven ? other.remoteHeading * other.remoteSpeed : other.body.linearVelocity;
+            Vector3 movement = (velocity - otherVelocity) * dt;
+            Vector3 offset = own.Center - other.body.position;
+            float reach = footprintReach + other.footprintReach + Mathf.Abs(movement.x) + Mathf.Abs(movement.z);
+            if (offset.x * offset.x + offset.z * offset.z > reach * reach) continue;
+            ContactPose rival = new ContactPose(other, other.RemoteDriven ? other.bodyFacing : other.PredictedFacing(dt), dt);
+            float depth = ContactDepth(in own, in rival, movement, out Vector3 normal, out float time);
             if (depth <= 0f)
             {
                 continue;
@@ -804,9 +877,7 @@ public sealed class GymRaceKart : MonoBehaviour
             float knockback = KnockbackFrom(closing);
             bool ramming = knockback > 0.01f && other.body != null && !other.RemoteDriven &&
                 Vector3.Dot(velocity, -normal) > Vector3.Dot(otherVelocity, normal);
-            // A bus closing at 20 m/s needs more than 8 m/s of separation to stay
-            // out of the kart it hits; the old cap let the boxes share two metres.
-            float overlap = Mathf.Min(depth / dt, 24f) * share;
+            Vector3 point = (own.Center + rival.Center + (velocity + otherVelocity) * (time * dt)) * 0.5f;
             // A chaos rammer takes no push at all, so the body that was hit
             // carries the depenetration; without it the rammer drove into the
             // rival's box and the two stayed overlapped by more than a metre.
@@ -819,13 +890,22 @@ public sealed class GymRaceKart : MonoBehaviour
                 other.body.linearVelocity = Vector3.ClampMagnitude(
                     other.body.linearVelocity, other.KartStats.TopSpeed * 1.6f);
             }
-            // The push that keeps the two boxes apart is not a speed cost: it
-            // applies in chaos too, or the rammer ends up sharing the rival's
-            // space while it keeps all of its speed.
-            velocity += normal * (Mathf.Max(0f, -closing) * share * RamSelfPushScale + overlap);
-            pushVelocity += normal * overlap;
-            // The box push can keep the spheres from ever touching: count it as the bump.
-            if (Time.fixedTime >= kartContactUntil)
+            else
+            {
+                // Resolve both halves together, before either kart can step past contact.
+                float correction = Mathf.Min(depth / dt, 48f) * share;
+                float lostSpeed = Mathf.Min(correction, Mathf.Max(0f, -closing) * share * RamSelfPushScale);
+                Vector3 change = normal * correction;
+                Vector3 temporary = normal * (correction - lostSpeed);
+                velocity += change;
+                pushVelocity += temporary;
+                if (!other.RemoteDriven)
+                {
+                    other.body.linearVelocity -= change;
+                    other.pushVelocity -= temporary;
+                }
+            }
+            if (Time.fixedTime >= kartContactUntil || Time.fixedTime >= other.kartContactUntil)
             {
                 // Chaos moves the cost of a hit onto the kart that was hit: the
                 // one that rammed keeps its speed, the other loses some, unless
@@ -839,50 +919,113 @@ public sealed class GymRaceKart : MonoBehaviour
                 {
                     other.body.linearVelocity *= RammedSpeedKeep;
                 }
-                KartHits++;
-                Bumped?.Invoke((body.position + other.body.position) * 0.5f, Mathf.Abs(closing), other);
+                RegisterKartContact(other, point, Mathf.Abs(closing));
+                other.RegisterKartContact(this, point, Mathf.Abs(closing));
             }
-            NoteKartContact(other);
         }
         return velocity;
     }
 
-    /// <summary>Ground-plane overlap of this body box at <paramref name="position"/> with the other's; the normal points from the other to this one.</summary>
-    private float Penetration(Vector3 position, Vector3 facing, GymRaceKart other, Vector3 otherPosition, out Vector3 normal)
+    /// <summary>Projects the fitted profile to the horizontal contact plane and its actual banked height.</summary>
+    private readonly struct ContactPose
     {
+        public readonly Vector3 Center;
+        public readonly Vector3 Forward;
+        public readonly Vector3 Right;
+        public readonly Vector3 Up;
+        public readonly float Height;
+        private readonly Vector2 half;
+        private readonly float halfHeight;
+        private readonly float corner;
+
+        public ContactPose(GymRaceKart kart, Vector3 facing, float dt)
+            : this(kart, kart.body.position, kart.GroundNormal, kart.ContactRotation(facing, dt))
+        {
+        }
+
+        public ContactPose(GymRaceKart kart, Vector3 position, Vector3 roadUp, Quaternion rotation)
+        {
+            Forward = rotation * Vector3.forward;
+            Right = rotation * Vector3.right;
+            Up = rotation * Vector3.up;
+            half = kart.footprintHalf;
+            halfHeight = kart.footprintHalfHeight;
+            corner = kart.footprintCorner;
+            Center = position - roadUp * kart.Radius +
+                Right * kart.footprintCenter.x + Forward * kart.footprintCenter.y + Up * kart.footprintCenterY;
+            Height = Mathf.Abs(Right.y) * half.x + Mathf.Abs(Forward.y) * half.y +
+                Mathf.Abs(Up.y) * halfHeight - corner * Mathf.Min(Mathf.Abs(Right.y), Mathf.Abs(Forward.y));
+        }
+
+        public Vector3 Axis(int index)
+        {
+            Vector3 edge = index switch
+            {
+                0 => Forward,
+                1 => Right,
+                2 => Right + Forward,
+                3 => Right - Forward,
+                _ => Up
+            };
+            return new Vector3(edge.z, 0f, -edge.x).normalized;
+        }
+
+        public float Extent(Vector3 axis)
+        {
+            float x = Mathf.Abs(Vector3.Dot(Right, axis));
+            float z = Mathf.Abs(Vector3.Dot(Forward, axis));
+            return x * half.x + z * half.y - corner * Mathf.Min(x, z) +
+                Mathf.Abs(Vector3.Dot(Up, axis)) * halfHeight;
+        }
+    }
+
+    /// <summary>Sweeps the horizontal separating axes and the vertical interval over one step.</summary>
+    private static float ContactDepth(in ContactPose a, in ContactPose b, Vector3 movement, out Vector3 normal, out float time)
+    {
+        Vector3 delta = a.Center - b.Center;
         normal = Vector3.zero;
-        Vector3 forwardA = facing;
-        Vector3 rightA = new Vector3(forwardA.z, 0f, -forwardA.x);
-        Vector3 forwardB = other.RemoteDriven ? other.bodyFacing : other.PredictedFacing(Time.fixedDeltaTime);
-        Vector3 rightB = new Vector3(forwardB.z, 0f, -forwardB.x);
-        Vector3 centerA = position + rightA * footprintCenter.x + forwardA * footprintCenter.y;
-        Vector3 centerB = otherPosition + rightB * other.footprintCenter.x + forwardB * other.footprintCenter.y;
-        Vector3 delta = centerA - centerB;
-        delta.y = 0f;
-        float reach = footprintHalf.magnitude + other.footprintHalf.magnitude + 2f * ContactSkin;
-        if (delta.sqrMagnitude > reach * reach)
-        {
-            return 0f;
-        }
+        time = 0f;
+        float exit = 1f;
+        if (!ClipContact(delta.y, a.Height + b.Height, movement.y, ref time, ref exit)) return 0f;
+
         float depth = float.MaxValue;
-        for (int k = 0; k < 4; k++)
+        float sweptDepth = 0f;
+        Vector3 sweepNormal = Vector3.zero;
+        for (int i = 0; i < 10; i++)
         {
-            Vector3 axis = k == 0 ? rightA : k == 1 ? forwardA : k == 2 ? rightB : forwardB;
-            float extentA = Mathf.Abs(Vector3.Dot(rightA, axis)) * footprintHalf.x + Mathf.Abs(Vector3.Dot(forwardA, axis)) * footprintHalf.y + ContactSkin;
-            float extentB = Mathf.Abs(Vector3.Dot(rightB, axis)) * other.footprintHalf.x + Mathf.Abs(Vector3.Dot(forwardB, axis)) * other.footprintHalf.y + ContactSkin;
-            float along = Vector3.Dot(delta, axis);
-            float overlap = extentA + extentB - Mathf.Abs(along);
-            if (overlap <= 0f)
+            Vector3 axis = i < 5 ? a.Axis(i) : b.Axis(i - 5);
+            if (axis == Vector3.zero) continue;
+            float extent = a.Extent(axis) + b.Extent(axis);
+            float offset = Vector3.Dot(delta, axis);
+            float travel = Vector3.Dot(movement, axis);
+            float previous = time;
+            if (!ClipContact(offset, extent, travel, ref time, ref exit)) return 0f;
+            float end = offset + travel;
+            if (time > previous)
             {
-                return 0f;
+                float side = Mathf.Sign(offset + travel * time);
+                sweepNormal = side * axis;
+                sweptDepth = extent - end * side;
             }
-            if (overlap < depth)
-            {
-                depth = overlap;
-                normal = along >= 0f ? axis : -axis;
-            }
+            float overlap = extent - Mathf.Abs(end);
+            if (overlap >= depth) continue;
+            depth = overlap;
+            normal = Mathf.Sign(end) * axis;
         }
-        return depth;
+        if (sweptDepth <= 0f) return depth;
+        normal = sweepNormal;
+        return sweptDepth;
+    }
+
+    /// <summary>Intersects the candidate contact window with the overlap time on one axis.</summary>
+    private static bool ClipContact(float offset, float extent, float travel, ref float enter, ref float exit)
+    {
+        if (Mathf.Abs(travel) < 1e-5f) return Mathf.Abs(offset) < extent;
+        float a = (-extent - offset) / travel;
+        float b = (extent - offset) / travel;
+        enter = Mathf.Max(enter, Mathf.Min(a, b));
+        exit = Mathf.Min(exit, Mathf.Max(a, b));
+        return enter <= exit;
     }
 
     /// <summary>Removes last step's depenetration push; this step's pushes stay until the next one.</summary>
@@ -921,15 +1064,12 @@ public sealed class GymRaceKart : MonoBehaviour
         return Quaternion.AngleAxis(angle, Vector3.up) * flat.normalized;
     }
 
-    private void NoteKartContact(GymRaceKart other)
+    /// <summary>Publishes one bump effect per contact interval.</summary>
+    private void RegisterKartContact(GymRaceKart other, Vector3 point, float strength)
     {
-        Vector3 away = Vector3.ProjectOnPlane(body.position - other.body.position, GroundNormal);
-        if (away.sqrMagnitude < 1e-4f)
-        {
-            return;
-        }
-        kartContactNormal = away.normalized;
         kartContactUntil = Time.fixedTime + Time.fixedDeltaTime * 2.5f;
+        KartHits++;
+        Bumped?.Invoke(point, strength, other);
     }
 
     private void UpdateVisual(float blend)
@@ -947,10 +1087,9 @@ public sealed class GymRaceKart : MonoBehaviour
         Vector3 facing = Quaternion.AngleAxis(driftVisual, visualUp) * Vector3.ProjectOnPlane(travel, visualUp).normalized;
         Vector3 flatFacing = new Vector3(facing.x, 0f, facing.z);
         if (flatFacing.sqrMagnitude > 1e-4f) bodyFacing = flatFacing.normalized;
-        float roll = -steerVisual * 3f - (IsDrifting ? DriftDirection * 5f : 0f);
         // Two full turns over a spin-out. Only the body turns: the contact box keeps facing the travel.
         float spin = SpinTime > 0f ? 720f * (1f - SpinTime / spinSeconds) : 0f;
-        Quaternion rotation = Quaternion.LookRotation(facing, visualUp) * Quaternion.Euler(0f, spin, roll);
+        Quaternion rotation = Quaternion.LookRotation(facing, visualUp) * Quaternion.Euler(0f, spin, BodyRoll(steerVisual));
         Visual.SetPositionAndRotation(transform.position - visualUp * KartStats.Radius, rotation);
     }
 }

@@ -163,16 +163,16 @@ public sealed class GymRadioSoundCloudPopup : MonoBehaviour
         }
 
         sourceText.text = radio.IsSoundCloudMode
-            ? "SOURCE  //  SOUNDCLOUD"
-            : "SOURCE  //  LOCAL PLAYLIST";
+            ? "SOUNDCLOUD"
+            : "LOCAL PLAYLIST";
         statusText.text = radio.GetSoundCloudUiStatus();
         statusText.color = radio.IsSoundCloudError
             ? PersonaMenuStyle.Accent
             : PersonaMenuStyle.Muted;
         localLabel.text = radio.IsLocalMusicEnabled
-            ? "LOCAL PLAYLIST  //  ON"
-            : "LOCAL PLAYLIST  //  OFF";
-        musicLabel.text = radio.IsMusicEnabled ? "TURN MUSIC OFF" : "TURN MUSIC ON";
+            ? "LOCAL PLAYLIST ON"
+            : "LOCAL PLAYLIST OFF";
+        musicLabel.text = radio.IsMusicEnabled ? "MUSIC ON" : "MUSIC OFF";
         playPauseLabel.text = radio.IsSoundCloudWidgetPlaying
             ? "PAUSE"
             : "PLAY";
@@ -221,114 +221,64 @@ public sealed class GymRadioSoundCloudPopup : MonoBehaviour
             "Radio Popup Surface", typeof(RectTransform));
         surface.transform.SetParent(page.transform, false);
         RectTransform surfaceRect = surface.GetComponent<RectTransform>();
-        GymRuntimeSettings.SetAnchors(
-            surfaceRect, new Vector2(0.23f, 0.08f), new Vector2(0.77f, 0.92f));
-        Image surfaceImage = GymRuntimeSettings.CreateImage(
-            "Radio Popup Surface Ink", surface.transform,
-            PersonaMenuStyle.PlateBlack);
-        GymRuntimeSettings.Stretch(surfaceImage.rectTransform);
+        surfaceRect.anchorMin = surfaceRect.anchorMax = new Vector2(0.5f, 0.5f);
+        surfaceRect.sizeDelta = new Vector2(820f, 486f);
+        PersonaShape edge = PersonaMenuStyle.CreateShape("Radio Sheet Edge", surface.transform, PersonaMenuStyle.Accent);
+        GymShared.Stretch(edge.rectTransform);
+        edge.SetCorners(new Vector2(-0.012f, -0.014f), new Vector2(-0.022f, 0.012f),
+            new Vector2(0.024f, 0.025f), new Vector2(0.012f, -0.02f));
+        PersonaShape plate = PersonaMenuStyle.CreateShape("Radio Sheet", surface.transform, PersonaMenuStyle.PlateBlack);
+        GymShared.Stretch(plate.rectTransform);
+        plate.SetCorners(Vector2.zero, Vector2.zero, new Vector2(0.013f, 0f), Vector2.zero);
 
-        Image rule = GymRuntimeSettings.CreateImage(
-            "Radio Popup Rule", surface.transform,
-            PersonaMenuStyle.Accent);
-        GymRuntimeSettings.SetAnchors(
-            rule.rectTransform, new Vector2(0.12f, 0.92f),
-            new Vector2(0.88f, 0.92f), 0f, -1f, 0f, -1f);
-        rule.raycastTarget = false;
+        Text title = PersonaMenuStyle.CreateLayoutLabel(surface.transform, "Radio Popup Heading",
+            PersonaMenuStyle.LoadTitleFont(font), "RADIO", new Vector2(34f, 20f),
+            new Vector2(216f, 67f), 53, PersonaMenuStyle.Ink, TextAnchor.MiddleLeft);
+        title.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 3f);
+        sourceText = Label("Radio Popup Source", "", 277f, 37f, 330f, 36f, 20, PersonaMenuStyle.Muted);
+        closeButton = MenuButton("Radio Close Button", "CLOSE", 642f, 30f, 144f, Close);
+        musicButton = MenuButton("Radio Music Toggle Button", "MUSIC ON", 34f, 107f, 363f, ToggleMusicPlaybackFromUi);
+        musicLabel = musicButton.GetComponentInChildren<Text>(true);
+        localButton = MenuButton("Radio Local Button", "LOCAL PLAYLIST", 423f, 107f, 363f, ToggleLocalPlaybackFromUi);
+        localLabel = localButton.GetComponentInChildren<Text>(true);
 
-        GymRuntimeSettings.CreateText(
-            "Radio Popup Heading", surface.transform, PersonaMenuStyle.LoadTitleFont(font),
-            "RADIO", 28,
-            PersonaMenuStyle.Ink, FontStyle.Bold,
-            TextAnchor.MiddleCenter, new Vector2(0.10f, 0.84f),
-            new Vector2(0.90f, 0.91f));
-        sourceText = GymRuntimeSettings.CreateText(
-            "Radio Popup Source", surface.transform, font,
-            "SOURCE  //  LOCAL PLAYLIST", 14,
-            PersonaMenuStyle.Accent, FontStyle.Bold,
-            TextAnchor.MiddleCenter, new Vector2(0.10f, 0.77f),
-            new Vector2(0.90f, 0.83f));
-        statusText = GymRuntimeSettings.CreateText(
-            "Radio Popup Status", surface.transform, font,
-            "Paste a SoundCloud playlist URL", 14,
-            PersonaMenuStyle.Muted, FontStyle.Normal,
-            TextAnchor.MiddleCenter, new Vector2(0.08f, 0.66f),
-            new Vector2(0.92f, 0.75f));
-
-        GymRuntimeSettings.CreateText(
-            "Radio Playlist URL Heading", surface.transform, font,
-            "SOUNDCLOUD PLAYLIST LINK", 12,
-            PersonaMenuStyle.Accent, FontStyle.Bold,
-            TextAnchor.MiddleLeft, new Vector2(0.12f, 0.59f),
-            new Vector2(0.88f, 0.64f));
-
-        GameObject inputObject = new GameObject(
-            "Radio SoundCloud URL Input",
+        Label("Radio Playlist URL Heading", "SOUNDCLOUD", 34f, 184f, 400f, 36f, 27, PersonaMenuStyle.Accent);
+        GameObject inputObject = new GameObject("Radio SoundCloud URL Input",
             typeof(RectTransform), typeof(Image), typeof(InputField));
         inputObject.transform.SetParent(surface.transform, false);
-        GymRuntimeSettings.SetAnchors(
-            inputObject.GetComponent<RectTransform>(),
-            new Vector2(0.12f, 0.51f), new Vector2(0.88f, 0.58f));
-        Image inputImage = inputObject.GetComponent<Image>();
-        inputImage.color = PersonaMenuStyle.ButtonIdle;
+        RectTransform inputRect = inputObject.GetComponent<RectTransform>();
+        inputRect.anchorMin = inputRect.anchorMax = new Vector2(0f, 1f);
+        inputRect.pivot = new Vector2(0f, 1f);
+        inputRect.anchoredPosition = new Vector2(34f, -231f);
+        inputRect.sizeDelta = new Vector2(572f, 52f);
+        inputObject.GetComponent<Image>().color = PersonaMenuStyle.ButtonIdle;
         playlistUrlInput = inputObject.GetComponent<InputField>();
         playlistUrlInput.lineType = InputField.LineType.SingleLine;
         playlistUrlInput.characterLimit = 512;
-
-        Text placeholder = GymRuntimeSettings.CreateText(
-            "Radio SoundCloud URL Placeholder", inputObject.transform, font,
-            "Paste playlist, share or short link", 13,
-            PersonaMenuStyle.Muted, FontStyle.Italic,
-            TextAnchor.MiddleLeft, new Vector2(0.025f, 0f),
-            new Vector2(0.975f, 1f));
-        Text inputText = GymRuntimeSettings.CreateText(
-            "Radio SoundCloud URL Text", inputObject.transform, font,
-            string.Empty, 13, PersonaMenuStyle.Ink,
-            FontStyle.Normal, TextAnchor.MiddleLeft,
-            new Vector2(0.025f, 0f), new Vector2(0.975f, 1f));
+        Text placeholder = GymRuntimeSettings.CreateText("Radio SoundCloud URL Placeholder", inputObject.transform,
+            font, "Playlist link", 23, PersonaMenuStyle.Muted, FontStyle.Italic,
+            TextAnchor.MiddleLeft, new Vector2(0.025f, 0f), new Vector2(0.975f, 1f));
+        Text inputText = GymRuntimeSettings.CreateText("Radio SoundCloud URL Text", inputObject.transform,
+            font, string.Empty, 23, PersonaMenuStyle.Ink, FontStyle.Normal,
+            TextAnchor.MiddleLeft, new Vector2(0.025f, 0f), new Vector2(0.975f, 1f));
         inputText.supportRichText = false;
         playlistUrlInput.placeholder = placeholder;
         playlistUrlInput.textComponent = inputText;
-
-        openSoundCloudButton = GymRuntimeSettings.CreateButton(
-            "Radio Open SoundCloud Button", surface.transform, font,
-            "BROWSE", PersonaMenuStyle.ButtonIdle,
-            new Vector2(0.12f, 0.42f), new Vector2(0.49f, 0.48f),
-            OpenSoundCloudFromUi);
-        loadPlaylistButton = GymRuntimeSettings.CreateButton(
-            "Radio Load Playlist Button", surface.transform, font,
-            "CONNECT", PersonaMenuStyle.Accent,
-            new Vector2(0.51f, 0.42f), new Vector2(0.88f, 0.48f),
-            LoadSoundCloudPlaylistFromUi);
-        playPauseButton = GymRuntimeSettings.CreateButton(
-            "Radio Widget Play Pause Button", surface.transform, font,
-            "PLAY", PersonaMenuStyle.Accent,
-            new Vector2(0.12f, 0.34f), new Vector2(0.49f, 0.40f),
-            ToggleSoundCloudPlaybackFromUi);
+        loadPlaylistButton = MenuButton("Radio Load Playlist Button", "CONNECT", 620f, 231f, 166f, LoadSoundCloudPlaylistFromUi);
+        statusText = Label("Radio Popup Status", "", 34f, 293f, 752f, 69f, 20, PersonaMenuStyle.Muted);
+        statusText.verticalOverflow = VerticalWrapMode.Truncate;
+        playPauseButton = MenuButton("Radio Widget Play Pause Button", "PLAY", 34f, 389f, 238f, ToggleSoundCloudPlaybackFromUi);
         playPauseLabel = playPauseButton.GetComponentInChildren<Text>(true);
-        nextButton = GymRuntimeSettings.CreateButton(
-            "Radio Widget Next Button", surface.transform, font,
-            "NEXT", PersonaMenuStyle.ButtonIdle,
-            new Vector2(0.51f, 0.34f), new Vector2(0.88f, 0.40f),
-            NextSoundCloudTrackFromUi);
+        nextButton = MenuButton("Radio Widget Next Button", "NEXT", 291f, 389f, 238f, NextSoundCloudTrackFromUi);
+        openSoundCloudButton = MenuButton("Radio Open SoundCloud Button", "BROWSE", 548f, 389f, 238f, OpenSoundCloudFromUi);
 
-        localButton = GymRuntimeSettings.CreateButton(
-            "Radio Local Button", surface.transform, font,
-            "LOCAL PLAYLIST  //  ON",
-            PersonaMenuStyle.ButtonIdle,
-            new Vector2(0.14f, 0.25f), new Vector2(0.86f, 0.31f),
-            ToggleLocalPlaybackFromUi);
-        localLabel = localButton.GetComponentInChildren<Text>(true);
-        musicButton = GymRuntimeSettings.CreateButton(
-            "Radio Music Toggle Button", surface.transform, font,
-            "TURN MUSIC OFF", PersonaMenuStyle.Accent,
-            new Vector2(0.14f, 0.16f), new Vector2(0.86f, 0.22f),
-            ToggleMusicPlaybackFromUi);
-        musicLabel = musicButton.GetComponentInChildren<Text>(true);
-        closeButton = GymRuntimeSettings.CreateButton(
-            "Radio Close Button", surface.transform, font, "CLOSE",
-            PersonaMenuStyle.ButtonIdle,
-            new Vector2(0.36f, 0.065f), new Vector2(0.64f, 0.125f), Close);
+        Button MenuButton(string name, string label, float x, float y, float width, UnityEngine.Events.UnityAction handler) =>
+            PersonaMenuStyle.CreateLayoutButton(surface.transform, name, font, label,
+                new Vector2(x, y), new Vector2(width, 52f), 26, handler);
+
+        Text Label(string name, string label, float x, float y, float width, float height, int size, Color color) =>
+            PersonaMenuStyle.CreateLayoutLabel(surface.transform, name, font, label,
+                new Vector2(x, y), new Vector2(width, height), size, color, TextAnchor.MiddleLeft);
         built = true;
     }
 

@@ -35,6 +35,8 @@ public static class GymChaosPlayModeVerifier
     private static bool gokuFlightVerificationStarted;
     private static bool gokuRunBandLogged;
     private static EnemyFighter gokuForVerification;
+    /// <summary>The Ronnie actor suspended while measuring Goku's player chase.</summary>
+    private static EnemyFighter ronnieForGokuVerification;
     private static double gokuFlightVerificationStartedAt;
     private static float gokuFlightVerificationStartedGameTime;
     private static float gokuGroundY;
@@ -88,6 +90,7 @@ public static class GymChaosPlayModeVerifier
         gokuFlightVerificationStarted = false;
         gokuRunBandLogged = false;
         gokuForVerification = null;
+        ronnieForGokuVerification = null;
         gokuFlightVerificationStartedAt = 0d;
         gokuFlightVerificationStartedGameTime = 0f;
         gokuGroundY = 0f;
@@ -139,7 +142,7 @@ public static class GymChaosPlayModeVerifier
         {
             if (gokuFlightVerificationStarted)
             {
-                Time.maximumDeltaTime = savedMaximumDeltaTime;
+                EndGokuFlightVerification();
             }
             if (audioPauseCaptured)
             {
@@ -423,7 +426,7 @@ public static class GymChaosPlayModeVerifier
                     Debug.Log(
                         $"GYMCHAOS_GOKU_PUNCH_OK state={gokuForVerification.AnimationState} " +
                         $"flying={gokuForVerification.IsFlying} grounded={gokuForVerification.IsGokuGrounded}");
-                    Time.maximumDeltaTime = savedMaximumDeltaTime;
+                    EndGokuFlightVerification();
                     BeginEnemyContactVerification(player);
                     attackStage = 9;
                     return;
@@ -579,7 +582,7 @@ public static class GymChaosPlayModeVerifier
             Debug.LogException(exception);
             if (gokuFlightVerificationStarted)
             {
-                Time.maximumDeltaTime = savedMaximumDeltaTime;
+                EndGokuFlightVerification();
             }
             SetContactCollisionIgnored(false,
                 UnityEngine.Object.FindFirstObjectByType<PlayerMovement>());
@@ -1053,6 +1056,7 @@ public static class GymChaosPlayModeVerifier
         // back (grudge retaliation) and stunned him mid-stage. Same isolation
         // as GymChaosGokuFlightVerifier: visitors hold still from here on.
         GymVisitorDirector.Instance?.SuspendVisitorSimulationForVerification();
+        ronnieForGokuVerification = GymChaosGokuFlightVerifier.SuspendRonnieForChase();
         // Under parallel regression load one editor frame could advance up to
         // Maximum Allowed Timestep (0.33 s of game time, ~16 physics steps):
         // Goku took off, flew and landed between two verifier ticks, so the
@@ -1063,6 +1067,18 @@ public static class GymChaosPlayModeVerifier
         gokuFlightVerificationStarted = true;
         gokuFlightVerificationStartedAt = Time.timeAsDouble;
         gokuFlightVerificationStartedGameTime = Time.time;
+    }
+
+    /// <summary>Restores Ronnie and the timestep after sampling Goku's chase.</summary>
+    private static void EndGokuFlightVerification()
+    {
+        Time.maximumDeltaTime = savedMaximumDeltaTime;
+        if (ronnieForGokuVerification != null)
+        {
+            ronnieForGokuVerification.gameObject.SetActive(true);
+            ronnieForGokuVerification = null;
+        }
+        gokuFlightVerificationStarted = false;
     }
 
     private static void BeginEnemyContactVerification(PlayerMovement player)
