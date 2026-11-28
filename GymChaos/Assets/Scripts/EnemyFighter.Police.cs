@@ -634,6 +634,12 @@ public partial class EnemyFighter
         {
             firstIndex = startIndex + step;
         }
+        // A straight approach to the door leaves the default Goku wedged in the gym equipment.
+        if (firstIndex == 0 && targetIndex > 0 && IsGoku() && !GymVersionedLooks.IsSlop(identity) &&
+            !officerInStore && !GymOutdoorBuilder.IsPlayerOutsideGym(body.position))
+        {
+            TryBuildVisitorRoute(corridor[firstIndex], policePursuitRoute);
+        }
         for (int index = firstIndex;
             index != targetIndex + step;
             index += step)

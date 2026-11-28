@@ -1,38 +1,19 @@
-// Super Saiyan flame aura sheet (see GokuAura.cs). The quad is placed in
-// world space from uniforms: _Center + _AxisU * p.x + _AxisV * p.y, with p
-// in metres inside _Rect. Flames stream along +V.
 Shader "GymChaos/GokuAura"
 {
     Properties
     {
         _AuraBlend ("Aura Blend", Range(0, 1)) = 0
-        _Front ("Front Tint Sheet", Float) = 0
-        _OuterColor ("Outer Color", Color) = (1, 0.78, 0.3, 1)
-        _MidColor ("Mid Color", Color) = (1, 0.93, 0.42, 1)
-        _CoreColor ("Core Color", Color) = (1, 1, 0.88, 1)
-        // Placement, set per camera by GokuAura.cs.
-        [HideInInspector] _Center ("Center", Vector) = (0, 0, 0, 0)
-        [HideInInspector] _AxisU ("Axis U", Vector) = (1, 0, 0, 0)
-        [HideInInspector] _AxisV ("Axis V", Vector) = (0, 1, 0, 0)
-        [HideInInspector] _Rect ("Rect", Vector) = (0, 0, 0, 0)
-        [HideInInspector] _Segment ("Segment", Vector) = (0, 0, 0, 0)
-        [HideInInspector] _Shape ("Shape", Vector) = (0.36, 0.24, 1.15, 0)
+        _FlowTime ("Flow Time", Float) = 0
+        _Gold ("Gold", Color) = (1, 0.83, 0.17, 1)
+        _Yellow ("Yellow", Color) = (1, 0.98, 0.57, 1)
     }
 
     SubShader
     {
-        Tags
-        {
-            "RenderPipeline" = "UniversalPipeline"
-            "Queue" = "Transparent+20"
-            "RenderType" = "Transparent"
-            "IgnoreProjector" = "True"
-        }
-
+        Tags { "RenderPipeline" = "UniversalPipeline" "Queue" = "Transparent+20" "RenderType" = "Transparent" }
         Pass
         {
             Name "GokuAura"
-            // Premultiplied: the soft halo adds light without covering.
             Blend One OneMinusSrcAlpha
             ZWrite Off
             ZTest LEqual
@@ -43,133 +24,76 @@ Shader "GymChaos/GokuAura"
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
+            CBUFFER_START(UnityPerMaterial)
+                half _AuraBlend;
+                float _FlowTime;
+                half4 _Gold;
+                half4 _Yellow;
+            CBUFFER_END
+
             struct Attributes
             {
                 float4 positionOS : POSITION;
+                float3 radialOS : NORMAL;
                 float2 uv : TEXCOORD0;
+                float2 layerHeight : TEXCOORD1;
             };
 
             struct Varyings
             {
                 float4 positionHCS : SV_POSITION;
-                float2 p : TEXCOORD0;
+                float3 positionWS : TEXCOORD0;
+                half3 radialWS : TEXCOORD1;
+                float2 uv : TEXCOORD2;
+                float2 layerHeight : TEXCOORD3;
             };
-
-            float _AuraBlend;
-            float _Front;
-            half4 _OuterColor;
-            half4 _MidColor;
-            half4 _CoreColor;
-            float4 _Center;
-            float4 _AxisU;
-            float4 _AxisV;
-            float4 _Rect;
-            float4 _Segment;
-            // x body radius, y base thickness, z flame length, w radial (0..1)
-            float4 _Shape;
 
             Varyings Vert(Attributes input)
             {
+                float angle = input.uv.x * 6.2831853;
+                float layer = input.layerHeight.x;
+                float height = input.layerHeight.y;
+                float time = _FlowTime;
+                float lift = smoothstep(0.04, 1.35, height);
+                float wave = sin(angle * 3.0 + height * 8.0 - time * 7.2 + layer);
+                float ripple = sin(angle * 7.0 - height * 13.0 + time * 11.4);
+                float3 position = input.positionOS.xyz;
+                position += input.radialOS * ((0.025 + lift * 0.053) * (wave + 0.32 * ripple));
+                position.xz += lift * float2(sin(time * 4.6 - height * 5.2), cos(time * 4.1 - height * 6.0)) * 0.085;
+                position.y += lift * (wave * 0.046 + ripple * 0.052);
+
                 Varyings output;
-                float2 p = lerp(_Rect.xy, _Rect.zw, input.uv);
-                float3 positionWS = _Center.xyz + _AxisU.xyz * p.x + _AxisV.xyz * p.y;
-                output.positionHCS = TransformWorldToHClip(positionWS);
-                output.p = p;
+                output.positionWS = TransformObjectToWorld(position);
+                output.positionHCS = TransformWorldToHClip(output.positionWS);
+                output.radialWS = TransformObjectToWorldNormal(input.radialOS);
+                output.uv = input.uv;
+                output.layerHeight = input.layerHeight;
                 return output;
-            }
-
-            float Hash(float2 p)
-            {
-                p = frac(p * float2(123.34, 456.21));
-                p += dot(p, p + 45.32);
-                return frac(p.x * p.y);
-            }
-
-            float Noise(float2 p)
-            {
-                float2 i = floor(p);
-                float2 f = frac(p);
-                float2 u = f * f * (3.0 - 2.0 * f);
-                return lerp(
-                    lerp(Hash(i), Hash(i + float2(1, 0)), u.x),
-                    lerp(Hash(i + float2(0, 1)), Hash(i + float2(1, 1)), u.x), u.y);
-            }
-
-            // Sharp crests where the noise crosses 0.5: pointed flame tips.
-            float Ridge(float n)
-            {
-                float r = 1.0 - abs(n * 2.0 - 1.0);
-                return r * r;
             }
 
             half4 Frag(Varyings input) : SV_Target
             {
-                float t = _Time.y;
-                float2 p = input.p;
-                float radius = _Shape.x;
-                float baseThickness = _Shape.y;
-                float flameLength = _Shape.z;
-                float radial = _Shape.w;
+                float layer = input.layerHeight.x;
+                float height = input.layerHeight.y;
+                float angle = input.uv.x * 6.2831853;
+                float time = _FlowTime;
+                float swirl = 0.64 * sin(angle * 4.0 + height * 9.0 - time * 8.0 + layer);
+                float stream = sin(angle * 17.0 + swirl - height * 3.4 + layer * 2.0);
+                float emission = smoothstep(0.12, 0.88, stream);
+                float sweep = sin(angle * 6.0 + height * 17.0 - time * 12.0);
+                half streak = emission * lerp(0.62, 1.0, smoothstep(-0.9, 0.85, sweep));
 
-                // Distance to the head-feet capsule and the outward direction.
-                float2 a = _Segment.xy;
-                float2 b = _Segment.zw;
-                float2 ba = b - a;
-                float h = saturate(dot(p - a, ba) / max(dot(ba, ba), 1e-5));
-                float2 nearest = a + ba * h;
-                float2 offset = p - nearest;
-                float centreDistance = length(offset);
-                float2 dir = centreDistance > 1e-4 ? offset / centreDistance : float2(0, 1);
-                float d = centreDistance - radius;
-
-                // Surface point the flame grows from. Shifting it back along
-                // the flame axis with distance bends the side tongues so they
-                // lick towards +V like drawn flames.
-                float2 surface = nearest + dir * radius;
-                surface.y -= max(d, 0.0) * 0.75 * (1.0 - radial);
-                float travel = t * 3.2 + max(d, 0.0) * 1.4 * radial;
-
-                float n1 = Noise(float2(surface.x * 6.5, surface.y * 6.5 - travel));
-                float n2 = Noise(float2(surface.x * 11.0 + 7.3, surface.y * 11.0 - travel * 1.6));
-                float n3 = Noise(float2(surface.x * 3.0 - 4.1, surface.y * 3.0 - t * 1.1));
-                float spikes = Ridge(n1) * 0.72 + Ridge(n2) * 0.28;
-                spikes = pow(spikes, 1.8);
-
-                // Long tongues along +V, short ones on the sides and tail.
-                float up = dir.y;
-                float directional = lerp(0.2, 1.0, smoothstep(-0.2, 0.9, up));
-                float amplitude = flameLength * lerp(directional, 0.55, radial);
-                float flicker = 0.9 + 0.1 * sin(t * 23.0 + n3 * 6.0);
-                float thickness = (baseThickness * (0.8 + 0.4 * n3) + amplitude * spikes) *
-                    flicker * lerp(0.35, 1.0, _AuraBlend);
-
-                float e = d / max(thickness, 1e-3);
-                // Hard anime edge with a thin soft rim.
-                float inside = 1.0 - smoothstep(0.93, 1.0, e);
-                // Inner flame layer: a second, tighter set of tongues.
-                float innerThickness = thickness * (0.5 + 0.12 * Ridge(n2));
-                float innerBand = 1.0 - smoothstep(0.82, 1.0, d / max(innerThickness, 1e-3));
-
-                half3 color = lerp(_OuterColor.rgb, _MidColor.rgb, innerBand);
-                color = lerp(color, _CoreColor.rgb, saturate(1.15 - e * 1.5) * (1.0 - _Front));
-                // Thin bright streaks rising through the aura.
-                float streak = smoothstep(0.86, 1.0,
-                    Noise(float2(p.x * 26.0, p.y * 1.8 - t * 7.0)));
-                color += streak * 0.2 * inside;
-
-                float alpha = inside * lerp(0.38, 0.6, saturate(1.0 - e));
-                // Soft halo outside the hard edge.
-                float halo = exp(-max(d - thickness, 0.0) * 7.0) * (1.0 - inside) * 0.1;
-
-                // Never let the halo show the sheet's rectangle.
-                float2 uv = (p - _Rect.xy) / max(_Rect.zw - _Rect.xy, 1e-3);
-                float2 border = smoothstep(0.0, 0.1, uv) * smoothstep(0.0, 0.1, 1.0 - uv);
-                halo *= border.x * border.y;
-
-                float strength = _AuraBlend * lerp(1.0, 0.2, _Front);
-                alpha *= strength;
-                half3 rgb = color * alpha + _OuterColor.rgb * halo * strength;
-                return half4(rgb, alpha);
+                half facing = dot(normalize(input.radialWS), GetWorldSpaceNormalizeViewDir(input.positionWS));
+                half rim = 1.0 - abs(facing);
+                half front = smoothstep(0.02, 0.67, facing);
+                half thickness = (0.065 + rim * 0.34 + streak * 0.15) * lerp(1.0, 0.48, front);
+                half visibility = smoothstep(-0.03, 0.23, height) *
+                    (1.0 - smoothstep(0.88, 1.0, input.uv.y));
+                half nearFade = smoothstep(0.22, 0.92, distance(input.positionWS, GetCameraPositionWS()));
+                half alpha = thickness * visibility * nearFade * _AuraBlend *
+                    lerp(1.0, 0.75, layer * 0.5);
+                half3 color = lerp(_Gold.rgb, _Yellow.rgb, saturate(streak * 0.85 + rim * 0.20));
+                return half4(color * (1.19 + streak * 0.44) * alpha, alpha);
             }
             ENDHLSL
         }

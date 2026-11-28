@@ -167,6 +167,12 @@ public static class GymChaosPoliceVerifier
             if (!killRequested && player != null && ronnie != null && !ronnie.IsDead)
             {
                 ronnie.TakeMeleeHit(Vector3.zero, ronnie.MaxHealth + 1f, 0.02f);
+                GymSessionService.BeginNew("bodybuilding");
+                GymExperienceService.Active.RegisterEnemyDefeat(ronnie);
+                bool officerUnlockedAfterRonnie = GymVersionedLooks.IsMemberUnlocked("policeman");
+                GymSessionService.AbandonSession();
+                if (officerUnlockedAfterRonnie)
+                    throw new InvalidOperationException("Ronnie unlocked the policeman's POTATO version.");
                 killRequested = true;
                 Debug.Log(
                     $"GYMCHAOS_POLICE_TEST_RONNIE_KILLED killer={player.name}", ronnie);
@@ -764,6 +770,18 @@ public static class GymChaosPoliceVerifier
                 $"last={GymPoliceProjectile.LastCollisionKind} " +
                 $"glockAttached={weapon.IsAttachedToRightHand}", weapon);
             combatLogged = true;
+            GymSessionService.BeginNew("bodybuilding");
+            GymVersionedLooks.UnlockForSpeaker("policeman");
+            bool officerUnlockedAfterTalk = GymVersionedLooks.IsMemberUnlocked("policeman");
+            officer.TakeMeleeHit(Vector3.zero, officer.CurrentHealth + 1f, 0.02f);
+            GymExperienceService.Active.RegisterEnemyDefeat(officer);
+            bool officerUnlockedAfterDefeat = GymVersionedLooks.IsMemberUnlocked("policeman");
+            GymSessionService.AbandonSession();
+            if (officerUnlockedAfterTalk)
+                throw new InvalidOperationException("Speaking to the policeman unlocked his POTATO version.");
+            if (!officer.IsDead || !officerUnlockedAfterDefeat)
+                throw new InvalidOperationException("The officer's defeat did not unlock his POTATO version.");
+            Debug.Log("GYMCHAOS_POLICEMAN_POTATO_UNLOCK_OK");
             Finish(0);
             return;
         }

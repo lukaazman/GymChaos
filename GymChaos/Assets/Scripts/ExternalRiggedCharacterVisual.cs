@@ -113,8 +113,6 @@ public sealed class ExternalRiggedCharacterVisual : MonoBehaviour
         for (int i = 0; i < retargeters.Length; i++) Destroy(retargeters[i]);
         ManWithSuitIdleAnimator[] idles = GetComponents<ManWithSuitIdleAnimator>();
         for (int i = 0; i < idles.Length; i++) Destroy(idles[i]);
-        GokuAura[] auras = GetComponents<GokuAura>();
-        for (int i = 0; i < auras.Length; i++) Destroy(auras[i]);
         if (runtimeFaceCalibrationMesh != null) Destroy(runtimeFaceCalibrationMesh);
 
         runtimeModelRoot = null;
@@ -208,7 +206,7 @@ public sealed class ExternalRiggedCharacterVisual : MonoBehaviour
             {
                 aura = gameObject.AddComponent<GokuAura>();
             }
-            aura.Configure(renderer);
+            aura.Configure(renderer, rig);
         }
 
         // Imported FBX renderer bounds are not always refreshed until the

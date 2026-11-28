@@ -19,7 +19,8 @@ public static class GymChaosOutfitThumbs
     private const int Layer = 30;
     private const string OutDir = "Assets/Resources/UI/Outfit/";
     private static IEnumerator routine;
-    private static float rollDegrees;
+    /// <summary>The same unmodified idle frame used throughout a bake.</summary>
+    private static (AnimationClip Clip, float Time) thumbnailPose;
     private static double deadline;
 
     public static void Run()
@@ -54,20 +55,21 @@ public static class GymChaosOutfitThumbs
     private static IEnumerator Bake()
     {
         Directory.CreateDirectory(OutDir);
+        thumbnailPose = default;
         GameObject lightObject = new GameObject("Thumb Light");
         Light key = lightObject.AddComponent<Light>();
         key.type = LightType.Directional;
-        key.intensity = 1.1f;
-        key.color = new Color(1f, 0.97f, 0.93f);
-        lightObject.transform.rotation = Quaternion.Euler(30f, 150f, 0f);
+        key.intensity = 0.62f;
+        key.color = Color.white;
+        lightObject.transform.rotation = Quaternion.Euler(30f, -24f, 0f);
         GameObject fillObject = new GameObject("Thumb Fill");
         Light fill = fillObject.AddComponent<Light>();
         fill.type = LightType.Directional;
-        fill.intensity = 0.5f;
-        fill.color = new Color(0.85f, 0.9f, 1f);
-        fillObject.transform.rotation = Quaternion.Euler(20f, 330f, 0f);
+        fill.intensity = 0.24f;
+        fill.color = Color.white;
+        fillObject.transform.rotation = Quaternion.Euler(14f, 38f, 0f);
         RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-        RenderSettings.ambientLight = new Color(0.55f, 0.57f, 0.6f);
+        RenderSettings.ambientLight = new Color(0.58f, 0.58f, 0.58f);
         RenderSettings.fog = false;
 
         foreach (GymShirtColor colour in Enum.GetValues(typeof(GymShirtColor)))
@@ -101,15 +103,8 @@ public static class GymChaosOutfitThumbs
         model.transform.SetPositionAndRotation(new Vector3(0f, 0f, 0f), Quaternion.Euler(0f, 180f, 0f));
         foreach (Transform part in model.GetComponentsInChildren<Transform>(true)) part.gameObject.layer = Layer;
         foreach (Animator animator in model.GetComponentsInChildren<Animator>(true)) animator.enabled = false;
-        // The prefab rests in a crouch; the game and the journal pose it with the idle clip.
-        foreach (UnityEngine.Object asset in Resources.LoadAll<UnityEngine.Object>(PlayerHandRig.DefaultModelResource))
-        {
-            AnimationClip clip = asset as AnimationClip;
-            if (clip == null || !(clip.name == "idle1" || clip.name.EndsWith("|idle1", StringComparison.OrdinalIgnoreCase))) continue;
-            GymClipSampler.Sample(clip, model, MostSymmetricTime(clip, model));
-            MirrorPose(model);
-            break;
-        }
+        if (thumbnailPose.Clip == null) thumbnailPose = FindUprightIdle(model);
+        GymClipSampler.Sample(thumbnailPose.Clip, model, thumbnailPose.Time);
         body = null;
         foreach (SkinnedMeshRenderer renderer in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
         {
@@ -118,68 +113,55 @@ public static class GymChaosOutfitThumbs
         return model;
     }
 
-    // The idle clip sways; take the frame whose left and right bones mirror each other best.
-    private static float MostSymmetricTime(AnimationClip clip, GameObject model)
+    /// <summary>Chooses the most upright sampled frame across the three gameplay idles.</summary>
+    /// <param name="model">The gameplay outfit rig.</param>
+    /// <returns>The clip and time to sample without modifying bone rotations.</returns>
+    private static (AnimationClip, float) FindUprightIdle(GameObject model)
     {
-        List<(Transform, Transform)> pairs = new List<(Transform, Transform)>();
-        Transform[] all = model.GetComponentsInChildren<Transform>(true);
-        Dictionary<string, Transform> byName = new Dictionary<string, Transform>();
-        foreach (Transform t in all) byName[t.name] = t;
-        foreach (Transform t in all)
+        Transform hips = Bone(model, "DEF-spine"), chest = Bone(model, "DEF-spine.003");
+        Transform shoulderL = Bone(model, "DEF-upper_arm.L"), shoulderR = Bone(model, "DEF-upper_arm.R");
+        Transform thighL = Bone(model, "DEF-thigh.L"), thighR = Bone(model, "DEF-thigh.R");
+        Transform footL = Bone(model, "DEF-foot.L"), footR = Bone(model, "DEF-foot.R");
+        AnimationClip[] clips = Resources.LoadAll<AnimationClip>(PlayerHandRig.DefaultModelResource);
+        AnimationClip selected = null;
+        float selectedTime = 0f;
+        float best = float.PositiveInfinity;
+        for (int idle = 1; idle <= 3; idle++)
         {
-            string other = null;
-            if (t.name.Contains("Left")) other = t.name.Replace("Left", "Right");
-            else if (t.name.EndsWith(".L")) other = t.name.Substring(0, t.name.Length - 2) + ".R";
-            else if (t.name.EndsWith("_L")) other = t.name.Substring(0, t.name.Length - 2) + "_R";
-            if (other != null && byName.TryGetValue(other, out Transform right)) pairs.Add((t, right));
-        }
-        Transform hips = null;
-        foreach (Transform t in all) if (t.name.ToLowerInvariant().Contains("hips") || t.name.ToLowerInvariant() == "root") { hips = t; break; }
-        float bestTime = 0f, best = float.MaxValue;
-        int steps = 48;
-        for (int i = 0; i < steps; i++)
-        {
-            float time = clip.length * i / steps;
-            GymClipSampler.Sample(clip, model, time);
-            Vector3 centre = hips != null ? hips.position : model.transform.position;
-            float cost = 0f;
-            foreach ((Transform left, Transform right) in pairs)
+            string name = "idle" + idle;
+            AnimationClip clip = Array.Find(clips, candidate => candidate.name == name ||
+                candidate.name.EndsWith("|" + name, StringComparison.OrdinalIgnoreCase));
+            if (clip == null) throw new InvalidOperationException("Missing player " + name);
+            float clipBest = float.PositiveInfinity;
+            int frames = Mathf.CeilToInt(clip.length * clip.frameRate);
+            for (int frame = 0; frame <= frames; frame++)
             {
-                Vector3 l = model.transform.InverseTransformPoint(left.position) - model.transform.InverseTransformPoint(centre);
-                Vector3 r = model.transform.InverseTransformPoint(right.position) - model.transform.InverseTransformPoint(centre);
-                cost += Mathf.Abs(l.x + r.x) + Mathf.Abs(l.y - r.y) + Mathf.Abs(l.z - r.z);
+                float time = Mathf.Min(clip.length, frame / clip.frameRate);
+                GymClipSampler.Sample(clip, model, time);
+                Vector3 torso = (chest.position - hips.position).normalized;
+                Vector3 legs = (hips.position - (footL.position + footR.position) * 0.5f).normalized;
+                float shoulderTilt = (shoulderR.position - shoulderL.position).normalized.y;
+                float waistTilt = (thighR.position - thighL.position).normalized.y;
+                float cost = 3f * (1f - torso.y) + (1f - legs.y) +
+                    2f * shoulderTilt * shoulderTilt + 2f * waistTilt * waistTilt;
+                clipBest = Mathf.Min(clipBest, cost);
+                if (cost >= best) continue;
+                best = cost;
+                selected = clip;
+                selectedTime = time;
             }
-            if (cost < best) { best = cost; bestTime = time; }
+            Debug.Log($"GYMCHAOS_OUTFIT_IDLE_CANDIDATE clip={clip.name} samples={frames + 1} score={clipBest:F4}");
         }
-        Debug.Log("GYMCHAOS_THUMB_SYMMETRY pairs=" + pairs.Count + " time=" + bestTime + " cost=" + best);
-        return bestTime;
+        Debug.Log($"GYMCHAOS_OUTFIT_UPRIGHT_IDLE_OK clip={selected.name} seconds={selectedTime:F3} score={best:F4}");
+        return (selected, selectedTime);
     }
 
-    // Make the pose left/right symmetric: the right side copies the mirrored left rotations, and the
-    // spine chain keeps only its forward/back pitch (no sway or twist).
-    private static void MirrorPose(GameObject model)
-    {
-        Dictionary<string, Transform> byName = new Dictionary<string, Transform>();
-        foreach (Transform t in model.GetComponentsInChildren<Transform>(true)) byName[t.name] = t;
-        foreach (KeyValuePair<string, Transform> pair in byName)
-        {
-            string n = pair.Key;
-            if (n.EndsWith(".L") || n.Contains(".L."))
-            {
-                int at = n.LastIndexOf(".L");
-                string other = n.Substring(0, at) + ".R" + n.Substring(at + 2);
-                if (!byName.TryGetValue(other, out Transform right)) continue;
-                Quaternion q = pair.Value.localRotation;
-                right.localRotation = new Quaternion(q.x, -q.y, -q.z, q.w);
-            }
-            else if (n.StartsWith("DEF-spine") || n == "rig.001")
-            {
-                Quaternion q = pair.Value.localRotation;
-                Quaternion flat = new Quaternion(q.x, 0f, 0f, q.w);
-                if (n != "rig.001") pair.Value.localRotation = flat.x == 0f && flat.w == 0f ? Quaternion.identity : Quaternion.Normalize(flat);
-            }
-        }
-    }
+    /// <summary>Looks up a required deform bone on the game rig.</summary>
+    /// <param name="model">The gameplay outfit rig.</param>
+    /// <param name="name">The imported deform bone name.</param>
+    /// <returns>The required deform bone.</returns>
+    private static Transform Bone(GameObject model, string name) =>
+        GymShared.FindDescendant(model.transform, name) ?? throw new InvalidOperationException("Missing outfit bone " + name);
 
     private static Texture2D Load(string path) => Resources.Load<Texture2D>(path);
 
@@ -191,6 +173,9 @@ public static class GymChaosOutfitThumbs
             Material material = renderer.material;
             if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap", texture);
             if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex", texture);
+            if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness", 0.12f);
+            if (material.HasProperty("_Glossiness")) material.SetFloat("_Glossiness", 0.12f);
+            material.DisableKeyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A");
             renderer.sharedMaterial = material;
         }
     }
@@ -241,7 +226,8 @@ public static class GymChaosOutfitThumbs
     {
         Texture2D shirt = Load(PlayerCosmeticLoadout.GetOutfitTexturePath(GymTopStyle.TankTop, colour));
         Texture2D skin = Load(PlayerCosmeticLoadout.UnderShellBodyTexture);
-        Color[] shirtPixels = Readable(shirt, out int width, out int height);
+        Texture2D cutout = Load(PlayerCosmeticLoadout.GetOutfitTexturePath(GymTopStyle.TankTop, GymShirtColor.White));
+        Color[] shirtPixels = Readable(cutout, out int width, out int height);
         Color[] skinPixels = Readable(skin, out int skinWidth, out int skinHeight);
         Mesh mesh = UnityEngine.Object.Instantiate(body.sharedMesh);
         Vector2[] uv = mesh.uv;
@@ -259,8 +245,9 @@ public static class GymChaosOutfitThumbs
             for (int i = 0; i + 2 < triangles.Length; i += 3)
             {
                 Vector2 a = uv[triangles[i]], b = uv[triangles[i + 1]], c = uv[triangles[i + 2]];
-                int hits = (cloth(a) ? 1 : 0) + (cloth(b) ? 1 : 0) + (cloth(c) ? 1 : 0) + (cloth((a + b + c) / 3f) ? 1 : 0);
-                if (hits >= 3) { kept.Add(triangles[i]); kept.Add(triangles[i + 1]); kept.Add(triangles[i + 2]); }
+                if (!cloth((a + b + c) / 3f)) continue;
+                int hits = (cloth(a) ? 1 : 0) + (cloth(b) ? 1 : 0) + (cloth(c) ? 1 : 0);
+                if (hits >= 2) { kept.Add(triangles[i]); kept.Add(triangles[i + 1]); kept.Add(triangles[i + 2]); }
             }
             keptBySub.Add(kept);
         }
@@ -337,119 +324,185 @@ public static class GymChaosOutfitThumbs
         return pixels[y * width + x];
     }
 
-    // Direction between the matching left/right bones whose name has one of the tokens.
-    private static bool PairAxis(GameObject model, string[] tokens, out Vector3 axis)
-    {
-        axis = Vector3.right;
-        Transform[] all = model.GetComponentsInChildren<Transform>(true);
-        Dictionary<string, Transform> byName = new Dictionary<string, Transform>();
-        foreach (Transform t in all) byName[t.name] = t;
-        foreach (Transform t in all)
-        {
-            string lower = t.name.ToLowerInvariant();
-            bool match = false;
-            foreach (string token in tokens) if (lower.Contains(token)) match = true;
-            if (!match) continue;
-            string other = null;
-            if (t.name.Contains("Left")) other = t.name.Replace("Left", "Right");
-            else if (t.name.EndsWith(".L")) other = t.name.Substring(0, t.name.Length - 2) + ".R";
-            else if (t.name.EndsWith("_L")) other = t.name.Substring(0, t.name.Length - 2) + "_R";
-            if (other != null && byName.TryGetValue(other, out Transform right))
-            {
-                axis = right.position - t.position;
-                return true;
-            }
-        }
-        return false;
-    }
-
     private static void Save(GameObject model, string name)
     {
-        Bounds bounds = default;
-        bool any = false;
-        foreach (SkinnedMeshRenderer renderer in model.GetComponentsInChildren<SkinnedMeshRenderer>())
-        {
-            if (!renderer.enabled) continue;
-            renderer.updateWhenOffscreen = true;
-            // Skinned bounds cover unused vertices too: take the vertices the triangles use.
-            Mesh baked = new Mesh();
-            renderer.BakeMesh(baked, false);
-            Vector3[] vertices = baked.vertices;
-            foreach (int index in baked.triangles)
-            {
-                Vector3 world = renderer.transform.position + renderer.transform.rotation * vertices[index];
-                if (!any) { bounds = new Bounds(world, Vector3.zero); any = true; }
-                else bounds.Encapsulate(world);
-            }
-            UnityEngine.Object.DestroyImmediate(baked);
-        }
-        if (!any) throw new InvalidOperationException("nothing to render for " + name);
+        string pair = name.StartsWith("top_") ? "DEF-upper_arm" : "DEF-thigh";
+        Vector3 axis = Bone(model, pair + ".R").position - Bone(model, pair + ".L").position;
+        Vector3 forward = Vector3.Cross(axis, Vector3.up).normalized;
+        if (Vector3.Dot(forward, model.transform.forward) < 0f) forward = -forward;
+        Quaternion view = Quaternion.LookRotation(-forward, Vector3.up) * Quaternion.Euler(6f, 0f, 0f);
+        Bounds bounds = ProjectGarment(model, Quaternion.Inverse(view), out Mesh bottomPreview);
+        float distance = bounds.size.magnitude * 2f;
         GameObject cameraObject = new GameObject("Thumb Camera");
         Camera camera = cameraObject.AddComponent<Camera>();
         camera.clearFlags = CameraClearFlags.SolidColor;
-        camera.backgroundColor = new Color(0f, 0f, 0f, 0f);
+        camera.backgroundColor = Color.clear;
         camera.cullingMask = 1 << Layer;
         camera.orthographic = true;
-        camera.orthographicSize = Mathf.Max(bounds.extents.y, bounds.extents.x) * 1.12f;
+        camera.orthographicSize = Mathf.Max(bounds.extents.y, bounds.extents.x) * 1.16f;
         camera.nearClipPlane = 0.01f;
-        float distance = bounds.size.magnitude * 2f;
         camera.farClipPlane = distance * 3f;
-        Vector3 forward = model.transform.forward;
-        // Face the garment square to the body: view along the body's own front axis, up along hips-to-head,
-        // so the idle clip's lean and sway never show.
-        Vector3 up = Vector3.up;
-
-        bool top = name.StartsWith("top_");
-        Transform hips = null, head = null;
-        foreach (Transform t in model.GetComponentsInChildren<Transform>(true))
+        cameraObject.transform.SetPositionAndRotation(view * (bounds.center - Vector3.forward * distance), view);
+        RenderTexture target = new RenderTexture(Size * 2, Size * 2, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
         {
-            string lower = t.name.ToLowerInvariant();
-            if (hips == null && (lower == "def-spine" || lower.EndsWith("hips"))) hips = t;
-            if (head == null && lower == "def-spine.005" || lower.EndsWith("head")) head = t;
-        }
-        if (hips != null && head != null &&
-            PairAxis(model, top ? new[] { "shoulder", "clavicle" } : new[] { "upleg", "thigh", "upper_leg" }, out Vector3 axis))
-        {
-            Vector3 u = (head.position - hips.position).normalized;
-            if (!top)
-            {
-                // Bottoms hang from the legs, not the spine: up runs from the feet to the thighs.
-                Transform footL = null, footR = null, thighL = null, thighR = null;
-                foreach (Transform t in model.GetComponentsInChildren<Transform>(true))
-                {
-                    if (t.name == "DEF-foot.L") footL = t;
-                    else if (t.name == "DEF-foot.R") footR = t;
-                    else if (t.name == "DEF-thigh.L") thighL = t;
-                    else if (t.name == "DEF-thigh.R") thighR = t;
-                }
-                if (footL != null && footR != null && thighL != null && thighR != null)
-                    u = ((thighL.position + thighR.position) * 0.5f - (footL.position + footR.position) * 0.5f).normalized;
-            }
-            Vector3 r = (axis - Vector3.Dot(axis, u) * u).normalized;
-            Vector3 f = Vector3.Cross(r, u).normalized;
-            if (Vector3.Dot(f, forward) < 0f) f = -f;
-            forward = f;
-            up = u;
-        }
-        rollDegrees = 0f;
-        cameraObject.transform.position = bounds.center + forward * distance;
-        cameraObject.transform.rotation = Quaternion.LookRotation(-forward, up);
-        cameraObject.transform.Rotate(0f, 0f, rollDegrees, Space.Self);
-        RenderTexture target = new RenderTexture(Size, Size, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
+            antiAliasing = 2,
+            filterMode = FilterMode.Bilinear
+        };
         camera.targetTexture = target;
         camera.Render();
         RenderTexture previous = RenderTexture.active;
-        RenderTexture.active = target;
+        RenderTexture downsampled = RenderTexture.GetTemporary(Size, Size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+        Graphics.Blit(target, downsampled);
+        RenderTexture.active = downsampled;
         Texture2D picture = new Texture2D(Size, Size, TextureFormat.RGBA32, false);
         picture.ReadPixels(new Rect(0, 0, Size, Size), 0, 0);
+        CleanPreviewEdges(picture, name.StartsWith("top_tanktop_", StringComparison.Ordinal));
         picture.Apply();
         RenderTexture.active = previous;
+        RenderTexture.ReleaseTemporary(downsampled);
         File.WriteAllBytes(OutDir + name + ".png", picture.EncodeToPNG());
         UnityEngine.Object.DestroyImmediate(picture);
         camera.targetTexture = null;
         target.Release();
         UnityEngine.Object.DestroyImmediate(target);
         UnityEngine.Object.DestroyImmediate(cameraObject);
+        if (bottomPreview != null) UnityEngine.Object.DestroyImmediate(bottomPreview);
+    }
+
+    // An alpha opening smooths tiny silhouette fragments while preserving fabric detail.
+    private static void CleanPreviewEdges(Texture2D picture, bool tank)
+    {
+        int radius = tank ? 2 : 1;
+        Color32[] pixels = picture.GetPixels32();
+        byte[] interior = new byte[pixels.Length];
+        for (int y = radius; y < Size - radius; y++)
+        for (int x = radius; x < Size - radius; x++)
+        {
+            byte alpha = 255;
+            for (int offsetY = -radius; offsetY <= radius; offsetY++)
+            for (int offsetX = -radius; offsetX <= radius; offsetX++)
+                alpha = Math.Min(alpha, pixels[(y + offsetY) * Size + x + offsetX].a);
+            interior[y * Size + x] = alpha;
+        }
+        for (int y = radius; y < Size - radius; y++)
+        for (int x = radius; x < Size - radius; x++)
+        {
+            int index = y * Size + x;
+            if (pixels[index].a == 0) continue;
+            byte alpha = 0;
+            for (int offsetY = -radius; offsetY <= radius; offsetY++)
+            for (int offsetX = -radius; offsetX <= radius; offsetX++)
+                alpha = Math.Max(alpha, interior[(y + offsetY) * Size + x + offsetX]);
+            pixels[index].a = Math.Min(pixels[index].a, alpha);
+        }
+        if (tank) RemoveDetachedTankPixels(pixels, interior);
+        picture.SetPixels32(pixels);
+    }
+
+    // The front panel crosses the thumbnail centre; detached back-neckline flecks do not.
+    private static void RemoveDetachedTankPixels(Color32[] pixels, byte[] visited)
+    {
+        Array.Clear(visited, 0, visited.Length);
+        int centre = Size / 2 * Size + Size / 2;
+        if (pixels[centre].a == 0) throw new InvalidOperationException("No tank fabric at the frame centre.");
+        Queue<int> connected = new Queue<int>();
+        connected.Enqueue(centre);
+        visited[centre] = 1;
+        while (connected.Count > 0)
+        {
+            int index = connected.Dequeue();
+            int x = index % Size;
+            int y = index / Size;
+            if (x > 0) Follow(index - 1);
+            if (x < Size - 1) Follow(index + 1);
+            if (y > 0) Follow(index - Size);
+            if (y < Size - 1) Follow(index + Size);
+        }
+        for (int i = 0; i < pixels.Length; i++)
+            if (visited[i] == 0) pixels[i].a = 0;
+
+        void Follow(int index)
+        {
+            if (visited[index] != 0 || pixels[index].a == 0) return;
+            visited[index] = 1;
+            connected.Enqueue(index);
+        }
+    }
+
+    /// <summary>Measures the visible garment triangles in camera space.</summary>
+    /// <param name="model">The dressed outfit model.</param>
+    /// <param name="worldToView">The rotation from world to thumbnail camera space.</param>
+    /// <param name="bottomPreview">The temporary mesh used for editing the bottoms' presentation.</param>
+    /// <returns>The bounds of the visible garment triangles.</returns>
+    private static Bounds ProjectGarment(GameObject model, Quaternion worldToView, out Mesh bottomPreview)
+    {
+        bottomPreview = null;
+        Bounds bounds = default;
+        bool any = false;
+        foreach (SkinnedMeshRenderer renderer in model.GetComponentsInChildren<SkinnedMeshRenderer>())
+        {
+            if (!renderer.enabled) continue;
+            renderer.updateWhenOffscreen = true;
+            Mesh baked = new Mesh();
+            renderer.BakeMesh(baked, false);
+            Vector3[] vertices = baked.vertices;
+            int[] triangles = baked.triangles;
+            bool pants = renderer.name == PlayerTopShell.PantsObjectName;
+            bool shorts = renderer.name == PlayerTopShell.ShortsObjectName;
+            Transform transform = renderer.transform;
+            // The live skinned tops already include the imported rig's scale.
+            Matrix4x4 localToWorld = pants || shorts ? transform.localToWorldMatrix :
+                Matrix4x4.TRS(transform.position, transform.rotation, Vector3.one);
+            Matrix4x4 localToView = Matrix4x4.Rotate(worldToView) * localToWorld;
+            foreach (int index in triangles)
+            {
+                // The baked mesh still contains unused body vertices.
+                Vector3 point = localToView.MultiplyPoint3x4(vertices[index]);
+                if (!any) { bounds = new Bounds(point, Vector3.zero); any = true; }
+                else bounds.Encapsulate(point);
+            }
+            if (pants || shorts)
+            {
+                PolishBottomPreview(renderer, baked, vertices, localToView, bounds, pants);
+                bottomPreview = baked;
+            }
+            else UnityEngine.Object.DestroyImmediate(baked);
+        }
+        if (!any) throw new InvalidOperationException("No garment triangles to render.");
+        return bounds;
+    }
+
+    // Adjust only the outfit picture, after the game cloth has taken the authored pose.
+    private static void PolishBottomPreview(SkinnedMeshRenderer source, Mesh mesh, Vector3[] vertices,
+        Matrix4x4 localToView, Bounds bounds, bool pants)
+    {
+        Matrix4x4 viewToLocal = localToView.inverse;
+        float hem = bounds.min.y + 0.033f * bounds.size.y;
+        float inward = 0.05f * bounds.size.x;
+        for (int i = 0; i < vertices.Length; i++)
+        {
+            Vector3 point = localToView.MultiplyPoint3x4(vertices[i]);
+            if (pants)
+            {
+                float belowHip = Mathf.InverseLerp(bounds.min.y + 0.70f * bounds.size.y,
+                    bounds.min.y + 0.16f * bounds.size.y, point.y);
+                float side = Mathf.Clamp((point.x - bounds.center.x) / (2f * inward), -1f, 1f);
+                point.x -= side * inward * Mathf.SmoothStep(0f, 1f, belowHip);
+            }
+            else point.y = Mathf.Max(point.y, hem);
+            vertices[i] = viewToLocal.MultiplyPoint3x4(point);
+        }
+        mesh.vertices = vertices;
+        mesh.RecalculateBounds();
+
+        GameObject preview = new GameObject("Bottoms Picture") { layer = Layer };
+        preview.transform.SetParent(source.transform, false);
+        preview.AddComponent<MeshFilter>().sharedMesh = mesh;
+        MeshRenderer renderer = preview.AddComponent<MeshRenderer>();
+        renderer.sharedMaterials = source.sharedMaterials;
+        renderer.shadowCastingMode = source.shadowCastingMode;
+        renderer.receiveShadows = source.receiveShadows;
+        source.enabled = false;
     }
 }
 #endif

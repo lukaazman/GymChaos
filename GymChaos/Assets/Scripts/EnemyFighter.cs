@@ -314,11 +314,15 @@ public partial class EnemyFighter : MonoBehaviour
     // player moving around one threshold does not flip run/fly every second.
     private const float GokuFlightStartDistance = 8f;
     private const float GokuFlightLandDistance = 3f;
+    /// <summary>Keeps grounded living fighters upright while movement sets their facing.</summary>
+    private const RigidbodyConstraints GroundedBodyConstraints =
+        RigidbodyConstraints.FreezePositionY | RigidbodyConstraints.FreezeRotation;
     private const float GokuSpeedMultiplier = 1.5f;
-    // 2x current: flight 1.5x -> 3x maxSpeed, ground run 1x -> 2x maxSpeed,
-    // punch cooldown halved. Walking (roam) speed is untouched.
-    private const float GokuFlightSpeedFactor = GokuSpeedMultiplier * 2f;
-    private const float GokuRunSpeedFactor = 2f;
+    private const float GokuFreeFlightBoost = 1.5f;
+    private const float GokuFlightSpeedFactor = GokuSpeedMultiplier * 2f * GokuFreeFlightBoost;
+    /// <summary>Scales Goku's ground chase speed and acceleration together.</summary>
+    private const float GokuRunBoost = 2.25f;
+    private const float GokuRunSpeedFactor = 2f * GokuRunBoost;
     private const float GokuPunchSpeedFactor = 2f;
     private const float GokuFlightTransitionDuration = 0.42f;
     private const float GokuFlightModelRotation = 0f;
@@ -423,6 +427,13 @@ public partial class EnemyFighter : MonoBehaviour
     public MixamoScanRetargetAnimator.MotionState AnimationState => externalBodyAnimator != null
         ? externalBodyAnimator.CurrentState
         : MixamoScanRetargetAnimator.MotionState.Idle;
+    /// <summary>Whether Goku is still pursuing a live combat target, even when he stops moving.</summary>
+    internal bool HasGokuCombatAura => IsGoku() && isAggressive && !isDead && !isPassive &&
+        !celebratingPlayerKill && currentTarget != null && currentTarget.gameObject.activeInHierarchy &&
+        (currentFighterTarget != null
+            ? !currentFighterTarget.IsDead
+            : playerTarget != null && currentTarget == playerTarget.transform && !playerTarget.IsDead);
+
     public float GokuFlightAuraBlend
     {
         get
@@ -557,9 +568,7 @@ public partial class EnemyFighter : MonoBehaviour
             // create vertical launch impulses beside equipment.
             body.useGravity = false;
             body.isKinematic = false;
-            body.constraints = RigidbodyConstraints.FreezePositionY |
-                RigidbodyConstraints.FreezeRotationX |
-                RigidbodyConstraints.FreezeRotationZ;
+            body.constraints = GroundedBodyConstraints;
             body.linearVelocity = new Vector3(body.linearVelocity.x, 0f, body.linearVelocity.z);
             body.angularVelocity = Vector3.zero;
         }
@@ -893,6 +902,14 @@ public partial class EnemyFighter : MonoBehaviour
             return;
         }
 
+        if (IsGokuGrounded && !punchInProgress && Time.time >= throwPushbackUntilTime &&
+            externalBodyAnimator != null && externalBodyAnimator.IsAuraCharging)
+        {
+            chaseStopReason = "charging";
+            StopForAttack(Vector3.ProjectOnPlane(currentTarget.position - body.position, Vector3.up));
+            return;
+        }
+
         if (isPolice)
         {
             // Pursuit can stop near the door; always release crowd-pass pairs
@@ -922,7 +939,6 @@ public partial class EnemyFighter : MonoBehaviour
             currentTarget.position - transform.position, Vector3.up);
         float distance = planarToTarget.magnitude;
 
-        float chaseSpeed = GetChaseSpeed();
         if (distance > GetDetectionRange())
         {
             chaseStopReason = "out-of-detection-range";
@@ -936,7 +952,7 @@ public partial class EnemyFighter : MonoBehaviour
             // visible beat. The animation must follow the velocity that
             // actually exists; forcing Run while the body is stopped creates
             // the reported foot-glide.
-            SetAnimatedMovementFromVelocity(chaseSpeed);
+            SetAnimatedMovementFromVelocity(GetChaseSpeed());
             return;
         }
 
@@ -951,6 +967,7 @@ public partial class EnemyFighter : MonoBehaviour
             return;
         }
 
+        float chaseSpeed = GetChaseSpeed();
         body.WakeUp();
         if (distance <= GetCurrentAttackRange())
         {
@@ -1070,8 +1087,13 @@ public partial class EnemyFighter : MonoBehaviour
         // Directly steer the planar Rigidbody velocity. The old 11 N force
         // was negligible against the 85 kg body and made the walking clip
         // play while the fighter remained effectively stationary.
+        float acceleration = Mathf.Max(moveForce, 12f);
+        if (IsGokuGrounded && isAggressive)
+        {
+            acceleration *= GokuRunBoost;
+        }
         planarVelocity = Vector3.MoveTowards(
-            planarVelocity, desiredVelocity, Mathf.Max(moveForce, 12f) * Time.fixedDeltaTime);
+            planarVelocity, desiredVelocity, acceleration * Time.fixedDeltaTime);
         body.linearVelocity = planarVelocity + Vector3.Project(body.linearVelocity, Vector3.up);
 
         Quaternion lookRotation = Quaternion.LookRotation(moveDirection, Vector3.up);

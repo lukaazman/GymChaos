@@ -8,6 +8,8 @@ Usage: blender -b -noaudio --python-exit-code 1 -P Tools/build_vehicle_arnold.py
 import sys
 from pathlib import Path
 
+import bpy
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import vehicle_kit as vk  # noqa: E402
 
@@ -27,6 +29,7 @@ SPEC = {
         (-0.95, 1.00, 0.50, BELT, 0.08, 0.06),
         (0.35, 1.00, 0.50, BELT, 0.08, 0.06),
         (1.00, 1.00, 0.50, BELT, 0.08, 0.06),
+        (1.12, 1.00, 0.50, BELT, 0.08, 0.06),
         (2.40, 1.00, 0.52, BELT, 0.08, 0.06),
         (2.50, 0.96, 0.60, 1.36, 0.06, 0.06),
     ],
@@ -36,7 +39,6 @@ SPEC = {
                    "a_y": -0.95, "roof_front": -0.7, "roof_rear": 1.0, "c_y": 1.05,
                    "posts": [0.35], "pillar": 0.1, "roof_hex": "1E1F22"},
     "seat": {"x": 0.45, "y": -0.22, "floor": 0.62, "rear": 0.58},
-    "underbody": {"hw": 0.9, "front": 1.3, "rear": 0.35, "bottom": 0.4, "top": 0.1},
     "interior": {"floor": "24251D", "seat": "7A6A4F", "accent": "5C5240", "dash": "2C3024",
                  "screen": "0A0D11", "wheel": "161712"},
     "wheels": {"front_y": -1.62, "rear_y": 1.62, "radius": 0.56, "width": 0.44, "x": 0.94,
@@ -62,8 +64,12 @@ def details(k):
         x = -0.36 + 0.12 * i
         body.add(vk.span_box((x - 0.035, -2.545, 0.78), (x + 0.035, -2.52, 1.14)), red)
     body.add(vk.box((0, -2.56, 1.08), (0.16, 0.02, 0.06), 0.01), k.chrome)
-    # Bed walls, dark bed floor and tailgate.
-    body.add(vk.span_box((-0.94, 1.12, BELT - 0.02), (0.94, 2.46, BELT + 0.0)), dark)
+    # Colour the deck on the shell itself so the depth buffer sees one surface.
+    shell = bpy.data.objects["Body__Shell"].data
+    shell.materials.append(dark)
+    for face in shell.polygons:
+        if 1.12 < face.center.y < 2.40 and abs(face.center.z - BELT) < 0.001 and face.normal.z > 0.99:
+            face.material_index = len(shell.materials) - 1
     # Front and rear bumpers, step bars.
     body.add(vk.span_box((-1.0, -2.68, 0.5), (1.0, -2.5, 0.68), 0.03), dark)
     body.add(vk.span_box((-1.0, 2.5, 0.52), (1.0, 2.66, 0.7), 0.03), dark)

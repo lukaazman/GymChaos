@@ -256,17 +256,26 @@ public sealed class GymRaceRacer : MonoBehaviour
         FinishTime = finishTime;
     }
 
-    /// <summary>Puts the kart back on the last safe road point.</summary>
+    /// <summary>Puts the kart back on the nearest free road point behind its last safe position.</summary>
     public void RespawnAtSafePoint()
     {
         GymRaceTrackPath path = LastSafeOnShortcut ? GymRaceTrackLayout.Shortcut : GymRaceTrackLayout.Main;
         float s = Mathf.Max(0f, LastSafeDistance - (path.Closed ? 4f : 0f));
-        path.Sample(s, out Vector3 point, out Vector3 tangent, out Vector3 right, out _);
-        Vector3 up = Vector3.Cross(tangent, right).normalized;
-        Kart.Respawn(point, tangent, up);
-        OnShortcut = LastSafeOnShortcut;
-        BranchDistance = s;
-        stuckTimer = 0f;
-        NeedsRespawn = false;
+        for (int attempt = 0; attempt < 9; attempt++)
+        {
+            path.Sample(s, out Vector3 point, out Vector3 tangent, out Vector3 right, out _);
+            Vector3 up = Vector3.Cross(tangent, right).normalized;
+            if (Kart.CanRespawnAt(point, tangent, up))
+            {
+                Kart.Respawn(point, tangent, up);
+                OnShortcut = LastSafeOnShortcut;
+                BranchDistance = s;
+                stuckTimer = 0f;
+                NeedsRespawn = false;
+                return;
+            }
+            if (!path.Closed && s <= 0f) break;
+            s = path.WrapDistance(s - 4f);
+        }
     }
 }

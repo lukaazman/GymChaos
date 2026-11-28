@@ -1,133 +1,122 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 
-// Super Saiyan aura: a hand-drawn style flame sheath around Goku while he
-// flies. Two camera-facing quads (one behind the body, a faint one in front
-// for the golden tint over him) are shaded procedurally: a capsule around
-// head and feet, sharp flame tongues licking along the flame axis, a white
-// core fading to gold. The flame axis points up while he rises and streams
-// back behind him once he flies fast, as in the anime.
+/// <summary>Fits a camera-independent flame shell around Goku after his pose settles.</summary>
+[DefaultExecutionOrder(1100)]
 public sealed class GokuAura : MonoBehaviour
 {
     private const string ShaderName = "GymChaos/GokuAura";
-    // Body capsule radius around the head-feet line (shoulders inside).
-    private const float BodyRadius = 0.36f;
-    // Aura thickness around the body and length of the long flame tongues.
-    private const float BaseThickness = 0.17f;
-    private const float FlameLength = 0.85f;
-    // The back sheet sits behind the body so the body draws over it; the
-    // front tint sheet sits just in front of it.
-    private const float BackOffset = 0.45f;
-    private const float FrontOffset = 0.5f;
-
-    private static Mesh quadMesh;
-    private static readonly int CenterId = Shader.PropertyToID("_Center");
-    private static readonly int AxisUId = Shader.PropertyToID("_AxisU");
-    private static readonly int AxisVId = Shader.PropertyToID("_AxisV");
-    private static readonly int RectId = Shader.PropertyToID("_Rect");
-    private static readonly int SegmentId = Shader.PropertyToID("_Segment");
-    private static readonly int ShapeId = Shader.PropertyToID("_Shape");
+    private const float FadeInSeconds = 0.42f;
+    private const int PointsPerTooth = 4;
+    private const int TeethPerShell = 12;
+    private const int RingSize = TeethPerShell * PointsPerTooth + 1;
+    private const int RingsPerShell = 5;
+    private const float CombatIntensity = 0.86f;
     private static readonly int BlendId = Shader.PropertyToID("_AuraBlend");
+    private static readonly int FlowTimeId = Shader.PropertyToID("_FlowTime");
 
+    // Each pair is (radius, height) measured in standing body heights. The tall inner
+    // crown and the progressively wider skirts put the brightest peaks above the head.
+    private static readonly Vector2[] Profile =
+    {
+        new Vector2(0.16f, 0.00f), new Vector2(0.34f, 0.24f), new Vector2(0.37f, 0.62f),
+        new Vector2(0.24f, 1.01f), new Vector2(0.055f, 1.49f),
+        new Vector2(0.24f, 0.00f), new Vector2(0.41f, 0.18f), new Vector2(0.47f, 0.48f),
+        new Vector2(0.45f, 0.84f), new Vector2(0.51f, 1.20f),
+        new Vector2(0.25f, 0.00f), new Vector2(0.43f, 0.13f), new Vector2(0.53f, 0.34f),
+        new Vector2(0.55f, 0.58f), new Vector2(0.63f, 1.00f)
+    };
+    private static readonly float[] ToothHeight = { 0f, 0.24f, 1f, 0.38f };
+
+    private static Mesh shell;
     private SkinnedMeshRenderer sourceRenderer;
-    private Transform[] bones;
-    private Transform headBone;
-    private Transform footLeft;
-    private Transform footRight;
-    private MeshRenderer backRenderer;
-    private MeshRenderer frontRenderer;
-    private Material backMaterial;
-    private Material frontMaterial;
+    private BodybuilderEnemyVisual.Rig rig;
     private EnemyFighter fighter;
-    private float blend;
-    private Vector3 lastCenter;
-    private bool hasLastCenter;
-    private Vector3 smoothedVelocity;
-    private Vector3 flameDirection = Vector3.up;
-    private Vector3 head;
-    private Vector3 feet;
+    private MeshRenderer flameRenderer;
+    private Transform flameTransform;
+    private Material material;
+    private Vector3 lastRootPosition;
+    private bool hasLastRoot;
+    private float bodyHeight;
+    private float combatBlend;
+    private float flightBlend;
+    private float ignition;
+    private bool activated;
+    private bool auraRequested;
+    private bool audioPending;
+    private float chargeTime;
+    private AudioSource powerupSound;
+    private AudioSource loopSound;
+    private Vector3 groundedOrigin;
 
-    public float CurrentBlend => blend;
-    public bool IsShowing => backRenderer != null && backRenderer.enabled;
-    // World direction the flame tongues stream towards.
-    public Vector3 FlameDirection => flameDirection;
-    public Vector3 SmoothedVelocity => smoothedVelocity;
-    public Vector3 HeadPoint => head;
-    public Vector3 FeetPoint => feet;
-    public string BoneNames =>
-        $"{(headBone != null ? headBone.name : "none")}/{(footLeft != null ? footLeft.name : "none")}/{(footRight != null ? footRight.name : "none")}" +
-        $" src={(sourceRenderer != null ? sourceRenderer.name : "none")} srcEnabled={(sourceRenderer != null && sourceRenderer.enabled)}";
+    internal float ChargeTime => !isActiveAndEnabled || fighter == null
+        ? float.PositiveInfinity
+        : activated
+            ? (auraRequested ? chargeTime : float.PositiveInfinity)
+            : (WantsAura ? 0f : float.PositiveInfinity);
+    private bool WantsAura => fighter.isActiveAndEnabled && !fighter.IsDead &&
+        flameRenderer != null && sourceRenderer != null && sourceRenderer.enabled &&
+        (fighter.HasGokuCombatAura || fighter.IsGokuFlightActive);
 
-    public void Configure(SkinnedMeshRenderer source)
+    public float CurrentBlend { get; private set; }
+    public bool IsShowing => flameRenderer != null && flameRenderer.enabled;
+    public Vector3 FlameDirection { get; private set; } = Vector3.up;
+    public Vector3 SmoothedVelocity { get; private set; }
+    public Vector3 HeadPoint { get; private set; }
+    public Vector3 FeetPoint { get; private set; }
+    public string BoneNames => rig == null
+        ? "unbound"
+        : $"{rig.Head.name}/{(rig.LeftFoot != null ? rig.LeftFoot.name : "shin")}/" +
+            $"{(rig.RightFoot != null ? rig.RightFoot.name : "shin")}";
+
+    /// <summary>Rebinds the reusable shell to the current visual and its resolved rig.</summary>
+    public void Configure(SkinnedMeshRenderer source, BodybuilderEnemyVisual.Rig bodyRig)
     {
-        // Both visual builders may configure Goku; keep one pair of sheets.
-        DestroySheets();
+        Hide();
         sourceRenderer = source;
-        bones = source != null ? source.bones : null;
-        headBone = null;
-        footLeft = null;
-        footRight = null;
+        rig = bodyRig;
         fighter = GetComponent<EnemyFighter>();
-        FindBones();
-        CreateSheets();
-        SetVisible(false);
+        bodyHeight = source.bounds.size.y;
+        if (flameRenderer == null) CreateRenderer();
+        if (flameRenderer != null) flameRenderer.gameObject.layer = source.gameObject.layer;
     }
 
-    private void Awake()
+    // The arena installs the visual before it adds the fighter.
+    private void Start()
     {
         fighter = GetComponent<EnemyFighter>();
+        powerupSound = CreateAuraSound("powerup", 0.9f, false);
+        loopSound = CreateAuraSound("aura_loop", 0.68f, true);
     }
+    private void OnDisable() => Hide();
 
-    private void OnEnable()
+    private AudioSource CreateAuraSound(string clipName, float volume, bool loop)
     {
-        RenderPipelineManager.beginCameraRendering += OnBeginCamera;
+        AudioClip clip = Resources.Load<AudioClip>("Characters/GokuAura/" + clipName);
+        if (clip == null) return null;
+
+        AudioSource source = gameObject.AddComponent<AudioSource>();
+        source.playOnAwake = false;
+        source.clip = clip;
+        source.loop = loop;
+        source.volume = volume;
+        source.spatialBlend = 1f;
+        source.rolloffMode = AudioRolloffMode.Linear;
+        source.minDistance = 2f;
+        source.maxDistance = 20f;
+        source.dopplerLevel = 0f;
+        return source;
     }
 
-    private void OnDisable()
+    private void OnDestroy()
     {
-        RenderPipelineManager.beginCameraRendering -= OnBeginCamera;
+        if (flameRenderer != null) Destroy(flameRenderer.gameObject);
+        if (material != null) Destroy(material);
+        if (powerupSound != null) Destroy(powerupSound);
+        if (loopSound != null) Destroy(loopSound);
     }
 
-    private void FindBones()
-    {
-        if (sourceRenderer == null)
-        {
-            return;
-        }
-        if (bones == null)
-        {
-            return;
-        }
-        for (int i = 0; i < bones.Length; i++)
-        {
-            Transform bone = bones[i];
-            if (bone == null)
-            {
-                continue;
-            }
-            string name = bone.name.ToLowerInvariant();
-            // Mixamo/Unity rigs name it "Head"; Rigify's deform head is
-            // the last spine bone.
-            if (headBone == null && (name.EndsWith("head") || name.EndsWith("spine.006")))
-            {
-                headBone = bone;
-            }
-            else if (name.Contains("foot") && !name.Contains("end"))
-            {
-                bool left = name.Contains("left") || name.EndsWith(".l") || name.EndsWith("_l");
-                if (left && footLeft == null)
-                {
-                    footLeft = bone;
-                }
-                else if (!left && footRight == null)
-                {
-                    footRight = bone;
-                }
-            }
-        }
-    }
-
-    private void CreateSheets()
+    private void CreateRenderer()
     {
         Shader shader = Shader.Find(ShaderName);
         if (shader == null)
@@ -135,230 +124,222 @@ public sealed class GokuAura : MonoBehaviour
             Debug.LogWarning($"Could not find {ShaderName}; Goku aura is disabled.", this);
             return;
         }
-        if (quadMesh == null)
+        if (shell == null) shell = CreateShell();
+
+        GameObject view = new GameObject("Goku Aura Flames");
+        flameTransform = view.transform;
+        flameTransform.SetParent(transform, false);
+        view.AddComponent<MeshFilter>().sharedMesh = shell;
+        flameRenderer = view.AddComponent<MeshRenderer>();
+        material = new Material(shader) { name = "Goku Aura Gold" };
+        flameRenderer.sharedMaterial = material;
+        flameRenderer.shadowCastingMode = ShadowCastingMode.Off;
+        flameRenderer.receiveShadows = false;
+        flameRenderer.lightProbeUsage = LightProbeUsage.Off;
+        flameRenderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        flameRenderer.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+        flameRenderer.enabled = false;
+    }
+
+    /// <summary>Builds the three connected radial surfaces once for all visual variants.</summary>
+    private static Mesh CreateShell()
+    {
+        int layerCount = Profile.Length / RingsPerShell;
+        Vector3[] vertices = new Vector3[Profile.Length * RingSize];
+        Vector3[] normals = new Vector3[vertices.Length];
+        Vector2[] uv = new Vector2[vertices.Length];
+        Vector2[] layers = new Vector2[vertices.Length];
+        int[] indices = new int[layerCount * (RingsPerShell - 1) * (RingSize - 1) * 6];
+        int triangle = 0;
+        for (int ring = 0; ring < Profile.Length; ring++)
         {
-            quadMesh = new Mesh { name = "Goku Aura Sheet" };
-            quadMesh.vertices = new[]
+            int layer = ring / RingsPerShell;
+            int row = ring % RingsPerShell;
+            for (int column = 0; column < RingSize; column++)
             {
-                new Vector3(0f, 0f, 0f), new Vector3(1f, 0f, 0f),
-                new Vector3(0f, 1f, 0f), new Vector3(1f, 1f, 0f)
-            };
-            quadMesh.uv = new[]
-            {
-                new Vector2(0f, 0f), new Vector2(1f, 0f),
-                new Vector2(0f, 1f), new Vector2(1f, 1f)
-            };
-            quadMesh.triangles = new[] { 0, 2, 1, 2, 3, 1 };
-            // The vertex shader places the sheet in world space; these bounds
-            // only keep the renderer from being culled around Goku.
-            quadMesh.bounds = new Bounds(Vector3.zero, Vector3.one * 8f);
+                float around = column / (float)(RingSize - 1);
+                float angle = 2f * Mathf.PI * (around + layer * 0.035f);
+                Vector3 radial = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+                Vector2 profile = Profile[ring];
+                if (row == RingsPerShell - 1)
+                {
+                    float tooth = ToothHeight[column % PointsPerTooth];
+                    int pair = column / PointsPerTooth % (TeethPerShell / 2);
+                    profile.y += Mathf.Sin(pair * 2.15f + layer * 2.9f) * 0.065f;
+                    profile = Vector2.Lerp(Profile[ring - 1] + new Vector2(0f, 0.035f), profile, tooth);
+                }
+                int index = ring * RingSize + column;
+                vertices[index] = radial * profile.x + Vector3.up * profile.y;
+                normals[index] = radial;
+                uv[index] = new Vector2(around, row / (float)(RingsPerShell - 1));
+                layers[index] = new Vector2(layer, profile.y);
+                if (row != 0 && column != 0)
+                {
+                    indices[triangle++] = index - RingSize - 1;
+                    indices[triangle++] = index - 1;
+                    indices[triangle++] = index - RingSize;
+                    indices[triangle++] = index - RingSize;
+                    indices[triangle++] = index - 1;
+                    indices[triangle++] = index;
+                }
+            }
         }
-        backMaterial = CreateMaterial(shader, "Goku Aura Back", 0f, 3120);
-        frontMaterial = CreateMaterial(shader, "Goku Aura Front", 1f, 3121);
-        backRenderer = CreateSheet("Goku Aura Back Sheet", backMaterial);
-        frontRenderer = CreateSheet("Goku Aura Front Sheet", frontMaterial);
+        Mesh mesh = new Mesh
+        {
+            name = "Goku Aura Radial Shell",
+            hideFlags = HideFlags.DontSave,
+            vertices = vertices,
+            normals = normals,
+            uv = uv,
+            uv2 = layers,
+            triangles = indices
+        };
+        Bounds bounds = mesh.bounds;
+        bounds.Expand(0.5f);
+        mesh.bounds = bounds;
+        return mesh;
     }
 
-    private static Material CreateMaterial(Shader shader, string name, float front, int queue)
+    private void Update()
     {
-        Material material = new Material(shader) { name = name, renderQueue = queue };
-        material.SetFloat("_Front", front);
-        material.SetFloat(BlendId, 0f);
-        return material;
+        if (flameRenderer == null || sourceRenderer == null || !sourceRenderer.enabled ||
+            fighter == null || !fighter.isActiveAndEnabled || fighter.IsDead)
+        {
+            Hide();
+            return;
+        }
+
+        auraRequested = WantsAura;
+        if (auraRequested && !activated)
+        {
+            activated = true;
+            chargeTime = 0f;
+            audioPending = true;
+        }
+        else if (activated)
+        {
+            chargeTime += Time.deltaTime;
+        }
+        if (audioPending && auraRequested) TryStartAudio();
     }
 
-    private MeshRenderer CreateSheet(string name, Material material)
+    private void TryStartAudio()
     {
-        GameObject sheet = new GameObject(name);
-        sheet.transform.SetParent(transform, false);
-        sheet.layer = sourceRenderer != null ? sourceRenderer.gameObject.layer : gameObject.layer;
-        sheet.AddComponent<MeshFilter>().sharedMesh = quadMesh;
-        MeshRenderer renderer = sheet.AddComponent<MeshRenderer>();
-        renderer.sharedMaterial = material;
-        renderer.shadowCastingMode = ShadowCastingMode.Off;
-        renderer.receiveShadows = false;
-        renderer.lightProbeUsage = LightProbeUsage.Off;
-        renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
-        renderer.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
-        return renderer;
+        AudioClip cue = powerupSound != null ? powerupSound.clip : null;
+        AudioClip loop = loopSound != null ? loopSound.clip : null;
+        // Browser decoding can finish after Resources.Load returns.
+        if ((cue != null && cue.loadState == AudioDataLoadState.Loading) ||
+            (loop != null && loop.loadState == AudioDataLoadState.Loading)) return;
+
+        audioPending = false;
+        double start = AudioSettings.dspTime + 0.12d;
+        float cueLength = cue != null ? cue.length : 0f;
+        if (cueLength > 0f)
+        {
+            powerupSound.PlayScheduled(start);
+            start += cueLength;
+            powerupSound.SetScheduledEndTime(start);
+        }
+        if (loop != null && loop.length > 0f) loopSound.PlayScheduled(start);
     }
 
     private void LateUpdate()
     {
-        if (backRenderer == null)
+        if (!activated) return;
+
+        float dt = Time.deltaTime;
+        float combatTarget = fighter.HasGokuCombatAura ? CombatIntensity : 0f;
+        combatBlend = Mathf.MoveTowards(combatBlend, combatTarget, dt * (combatTarget > 0f ? 8f : 5f));
+        flightBlend = fighter.GokuFlightAuraBlend;
+        ignition = Mathf.Min(1f, ignition + dt / FadeInSeconds);
+        CurrentBlend = Mathf.Max(combatBlend,
+            Mathf.Max(flightBlend, fighter.IsGokuRaceFlightActive ? 0.10f : 0f)) * ignition;
+        if (CurrentBlend <= 0.001f)
         {
+            if (!auraRequested) Hide();
             return;
         }
-        if (fighter == null)
-        {
-            fighter = GetComponent<EnemyFighter>();
-        }
 
-        blend = fighter != null ? fighter.GokuFlightAuraBlend : 0f;
-        SetVisible(blend > 0.001f);
-        if (blend <= 0.001f)
-        {
-            hasLastCenter = false;
-            smoothedVelocity = Vector3.zero;
-            flameDirection = Vector3.up;
-            return;
-        }
-        SampleBody();
-
-        Vector3 center = (head + feet) * 0.5f;
-        float dt = Mathf.Max(Time.deltaTime, 0.0001f);
-        if (hasLastCenter && blend > 0.001f)
-        {
-            Vector3 velocity = (center - lastCenter) / dt;
-            if (velocity.sqrMagnitude > 400f)
-            {
-                velocity = Vector3.zero; // teleport
-            }
-            smoothedVelocity = Vector3.Lerp(smoothedVelocity, velocity, 1f - Mathf.Exp(-dt * 6f));
-        }
-        else
-        {
-            smoothedVelocity = Vector3.zero;
-        }
-        lastCenter = center;
-        hasLastCenter = true;
-
-        // Rising or hovering: flames go up. Flying fast: they stream back.
-        float speed = smoothedVelocity.magnitude;
-        Vector3 back = speed > 0.05f ? -smoothedVelocity / speed : Vector3.zero;
-        Vector3 target = (Vector3.up + back * (3f * Mathf.Clamp01(speed / 3.5f))).normalized;
-        Vector3 eased = Vector3.Lerp(flameDirection, target, 1f - Mathf.Exp(-dt * 8f));
-        flameDirection = eased.sqrMagnitude > 0.0001f ? eased.normalized : target;
-
-        backMaterial.SetFloat(BlendId, blend);
-        frontMaterial.SetFloat(BlendId, blend);
+        SamplePose();
+        SampleTravel(dt);
+        FitShell();
+        material.SetFloat(BlendId, CurrentBlend);
+        material.SetFloat(FlowTimeId, Time.time);
+        flameRenderer.enabled = true;
     }
 
-    private void SampleBody()
+    private void SamplePose()
     {
-        if (footLeft != null || footRight != null)
-        {
-            feet = footLeft != null && footRight != null
-                ? (footLeft.position + footRight.position) * 0.5f
-                : (footLeft != null ? footLeft : footRight).position;
-            // The far end of the sheath: the head standing, the leading
-            // fist when he flies arm-first. Whichever bone is furthest out.
-            head = headBone != null ? headBone.position : feet + Vector3.up;
-            float far = (head - feet).sqrMagnitude;
-            for (int i = 0; i < bones.Length; i++)
-            {
-                if (bones[i] == null)
-                {
-                    continue;
-                }
-                float distance = (bones[i].position - feet).sqrMagnitude;
-                if (distance > far)
-                {
-                    far = distance;
-                    head = bones[i].position;
-                }
-            }
-            // Bones end inside the skull/fist; the hair and knuckles go further.
-            Vector3 axis = head - feet;
-            if (axis.sqrMagnitude > 0.0001f)
-            {
-                head += axis.normalized * 0.22f;
-            }
-            return;
-        }
-        Bounds bounds = sourceRenderer != null
-            ? sourceRenderer.bounds
-            : new Bounds(transform.position + Vector3.up, new Vector3(0.8f, 2f, 0.8f));
-        head = new Vector3(bounds.center.x, bounds.max.y, bounds.center.z);
-        feet = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+        Vector3 chest = rig.Chest.position;
+        HeadPoint = rig.Head.position + (rig.Head.position - chest).normalized * (bodyHeight * 0.11f);
+        Vector3 left = rig.LeftFoot != null ? rig.LeftFoot.position
+            : rig.LeftShin.position + (rig.LeftShin.position - rig.LeftThigh.position) * 0.8f;
+        Vector3 right = rig.RightFoot != null ? rig.RightFoot.position
+            : rig.RightShin.position + (rig.RightShin.position - rig.RightThigh.position) * 0.8f;
+        FeetPoint = (left + right) * 0.5f;
+        groundedOrigin = rig.Hips.position;
+        groundedOrigin.y = Mathf.Min(left.y, right.y) - bodyHeight * 0.07f;
     }
 
-    private void OnBeginCamera(ScriptableRenderContext context, Camera camera)
+    private void SampleTravel(float dt)
     {
-        if (camera == null || backRenderer == null || !backRenderer.enabled ||
-            (camera.cameraType != CameraType.Game && camera.cameraType != CameraType.SceneView))
+        Vector3 root = transform.position;
+        Vector3 delta = root - lastRootPosition;
+        float teleportDistance = Mathf.Max(bodyHeight * 1.8f, dt * 110f);
+        if (!hasLastRoot || delta.sqrMagnitude > teleportDistance * teleportDistance)
         {
-            return;
+            SmoothedVelocity = Vector3.zero;
         }
-        Vector3 center = (head + feet) * 0.5f;
-        Vector3 toCamera = camera.transform.position - center;
-        if (toCamera.sqrMagnitude < 0.0001f)
+        else if (dt > 0f)
         {
-            return;
+            SmoothedVelocity = Vector3.Lerp(SmoothedVelocity, delta / dt, 1f - Mathf.Exp(-12f * dt));
         }
-        Vector3 normal = toCamera.normalized;
-        Vector3 projected = Vector3.ProjectOnPlane(flameDirection, normal);
-        float alongView = projected.magnitude;
-        Vector3 axisV = alongView > 0.05f
-            ? projected / alongView
-            : Vector3.ProjectOnPlane(camera.transform.up, normal).normalized;
-        Vector3 axisU = Vector3.Cross(normal, axisV).normalized;
-        // Looking down the flame axis (he flies straight at the camera):
-        // the tongues burst out all round instead of streaming one way.
-        float radial = 1f - Mathf.Clamp01((alongView - 0.15f) / 0.5f);
+        lastRootPosition = root;
+        hasLastRoot = true;
 
-        Vector2 a = new Vector2(Vector3.Dot(head - center, axisU), Vector3.Dot(head - center, axisV));
-        Vector2 b = new Vector2(Vector3.Dot(feet - center, axisU), Vector3.Dot(feet - center, axisV));
-        float tongue = FlameLength * Mathf.Lerp(0.35f, 0.6f, radial);
-        float margin = BodyRadius + BaseThickness + tongue + 0.3f;
-        Vector4 rect = new Vector4(
-            Mathf.Min(a.x, b.x) - margin, Mathf.Min(a.y, b.y) - margin,
-            Mathf.Max(a.x, b.x) + margin, Mathf.Max(a.y, b.y) + margin + FlameLength * (1f - radial));
-
-        Apply(backMaterial, center - normal * BackOffset, axisU, axisV, rect, a, b, radial);
-        Apply(frontMaterial, center + normal * FrontOffset, axisU, axisV, rect, a, b, radial);
+        Vector3 standingUp = Vector3.Lerp(Vector3.up, (HeadPoint - FeetPoint).normalized, 0.16f).normalized;
+        Vector3 travel = Vector3.ProjectOnPlane(SmoothedVelocity, Vector3.up);
+        Vector3 back = travel.sqrMagnitude > 0.0225f ? -travel.normalized : -transform.forward;
+        Vector3 streaming = (back + Vector3.up * 0.16f).normalized;
+        FlameDirection = Vector3.Slerp(standingUp, streaming, flightBlend);
     }
 
-    private static void Apply(
-        Material material, Vector3 center, Vector3 axisU, Vector3 axisV,
-        Vector4 rect, Vector2 a, Vector2 b, float radial)
+    private void FitShell()
     {
-        material.SetVector(CenterId, center);
-        material.SetVector(AxisUId, axisU);
-        material.SetVector(AxisVId, axisV);
-        material.SetVector(RectId, rect);
-        material.SetVector(SegmentId, new Vector4(a.x, a.y, b.x, b.y));
-        material.SetVector(ShapeId, new Vector4(BodyRadius, BaseThickness, FlameLength, radial));
+        Vector3 front = rig.Head.position;
+        if (flightBlend > 0f)
+        {
+            Vector3 left = rig.LeftHand.position;
+            Vector3 right = rig.RightHand.position;
+            if (Vector3.Dot(left - front, FlameDirection) < 0f) front = left;
+            if (Vector3.Dot(right - front, FlameDirection) < 0f) front = right;
+        }
+        Vector3 flyingOrigin = front - FlameDirection * (bodyHeight * 0.28f);
+        Vector3 origin = Vector3.Lerp(groundedOrigin, flyingOrigin, flightBlend);
+        Quaternion rotation = Quaternion.FromToRotation(transform.up, FlameDirection) * transform.rotation;
+        flameTransform.SetPositionAndRotation(origin, rotation);
+        float scale = bodyHeight / Mathf.Max(0.001f, transform.lossyScale.y);
+        float radius = scale * 0.82f * Mathf.Lerp(1f, 0.70f, flightBlend);
+        float length = scale * 0.94f * Mathf.Lerp(1f, 1.14f, flightBlend);
+        flameTransform.localScale = new Vector3(radius, length, radius);
     }
 
-    private void SetVisible(bool visible)
+    private void Hide()
     {
-        if (backRenderer != null)
+        if (activated)
         {
-            backRenderer.enabled = visible;
+            if (powerupSound != null) powerupSound.Stop();
+            if (loopSound != null) loopSound.Stop();
         }
-        if (frontRenderer != null)
-        {
-            frontRenderer.enabled = visible;
-        }
-    }
-
-    private void DestroySheets()
-    {
-        if (backRenderer != null)
-        {
-            Destroy(backRenderer.gameObject);
-        }
-        if (frontRenderer != null)
-        {
-            Destroy(frontRenderer.gameObject);
-        }
-        if (backMaterial != null)
-        {
-            Destroy(backMaterial);
-        }
-        if (frontMaterial != null)
-        {
-            Destroy(frontMaterial);
-        }
-        backRenderer = null;
-        frontRenderer = null;
-        backMaterial = null;
-        frontMaterial = null;
-    }
-
-    private void OnDestroy()
-    {
-        DestroySheets();
+        activated = false;
+        auraRequested = false;
+        audioPending = false;
+        ignition = 0f;
+        if (flameRenderer != null) flameRenderer.enabled = false;
+        CurrentBlend = 0f;
+        combatBlend = 0f;
+        hasLastRoot = false;
+        SmoothedVelocity = Vector3.zero;
+        FlameDirection = Vector3.up;
     }
 }

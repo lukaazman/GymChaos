@@ -110,7 +110,12 @@ CHARACTERS = {
         "blend": PROJECT_ROOT / "Assets/BodyBuilders/enemies/goku_rig.blend",
         "clips": PROJECT_ROOT / "Assets/BodyBuilders/enemies/anims",
         "output": PROJECT_ROOT / "GymChaos/Assets/Resources/Characters/Enemies/goku_authored.fbx",
+        "texture_output": PROJECT_ROOT / "GymChaos/Assets/Resources/Characters/Textures/goku.png",
         "clip_names": GOKU_CLIPS,
+        # Lower the chambered fist to the hip on the default mesh's shorter arms.
+        "clip_world_rotations": {
+            "nimbus_stance": {"DEF-shoulder.L": ((0.0, 1.0, 0.0), 20.0)},
+        },
         # The remake's broad anime shoulders carry the chambered left fist of
         # the nimbus stance half a metre out; turn the upper arm in to the hip.
         "remake_clip_world_rotations": {

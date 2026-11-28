@@ -173,6 +173,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     public bool IsArnold => identity == BodybuilderIdentity.Arnold;
     // Remake style: every visitor vehicle is a GLB (GymVisualStyle.Vehicles).
     private string remakeAsset;
+    internal bool UsesRemakeVisual => remakeAsset != null;
     private bool NeedsRuntimeVisual => IsBus || IsArnold || remakeAsset != null;
     private string BusAsset => remakeAsset ?? DavieBusAsset;
     private bool UsesRoadsideBusRoute =>

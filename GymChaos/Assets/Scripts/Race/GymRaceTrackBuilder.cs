@@ -15,7 +15,6 @@ public static class GymRaceTrackBuilder
     public const string RootName = "Race Track (Runtime)";
     public const float BarrierHeight = 0.95f;
     public const float BarrierThickness = 0.5f;
-    public const float ColliderHeight = 2.6f;
     public const float DeckThickness = 0.8f;
     private const float EmbankmentMaxHeight = 3f;
     private const float PillarSpacing = 9f;
@@ -249,7 +248,7 @@ public static class GymRaceTrackBuilder
                     concrete.AddQuad(p0.InnerTop, p0.OuterTop, p1.OuterTop, p1.InnerTop, 0, 2f);
                     concrete.AddQuad(p1.OuterBottom, p1.OuterTop, p0.OuterTop, p0.OuterBottom, 0, 2f);
                     neon.AddQuad(p0.InnerTop + Vector3.up * 0.012f, p0.NeonOuter, p1.NeonOuter, p1.InnerTop + Vector3.up * 0.012f, 1);
-                    colliders.AddQuad(p0.ColliderBottom, p0.ColliderTop, p1.ColliderTop, p1.ColliderBottom);
+                    colliders.AddQuad(p0.InnerBottom, p0.InnerTop, p1.InnerTop, p1.InnerBottom);
                 }
                 else
                 {
@@ -257,7 +256,7 @@ public static class GymRaceTrackBuilder
                     concrete.AddQuad(p1.InnerTop, p1.OuterTop, p0.OuterTop, p0.InnerTop, 0, 2f);
                     concrete.AddQuad(p0.OuterBottom, p0.OuterTop, p1.OuterTop, p1.OuterBottom, 0, 2f);
                     neon.AddQuad(p1.InnerTop + Vector3.up * 0.012f, p1.NeonOuter, p0.NeonOuter, p0.InnerTop + Vector3.up * 0.012f, 0);
-                    colliders.AddQuad(p1.ColliderBottom, p1.ColliderTop, p0.ColliderTop, p0.ColliderBottom);
+                    colliders.AddQuad(p1.InnerBottom, p1.InnerTop, p0.InnerTop, p0.InnerBottom);
                 }
             }
         }
@@ -287,8 +286,6 @@ public static class GymRaceTrackBuilder
         public Vector3 OuterTop;
         public Vector3 OuterBottom;
         public Vector3 NeonOuter;
-        public Vector3 ColliderBottom;
-        public Vector3 ColliderTop;
     }
 
     private static BarrierProfile Profile(GymRaceTrackPath path, int index, float side)
@@ -310,9 +307,7 @@ public static class GymRaceTrackBuilder
             InnerTop = new Vector3(edge.x, top, edge.z),
             OuterTop = new Vector3(outer.x, top, outer.z),
             OuterBottom = new Vector3(outer.x, outerBottom, outer.z),
-            NeonOuter = new Vector3(edge.x, top + 0.012f, edge.z) + flatOut * 0.14f,
-            ColliderBottom = new Vector3(edge.x, edge.y - 0.4f, edge.z),
-            ColliderTop = new Vector3(edge.x, Mathf.Max(edge.y, top - BarrierHeight) + ColliderHeight, edge.z)
+            NeonOuter = new Vector3(edge.x, top + 0.012f, edge.z) + flatOut * 0.14f
         };
     }
 
@@ -491,7 +486,7 @@ public static class GymRaceTrackBuilder
         ta.y = 0f;
         tb.y = 0f;
         float angle = Vector3.Angle(ta, tb) * Mathf.Deg2Rad;
-        float distance = Mathf.Abs(path.Distances[b] - path.Distances[a]);
+        float distance = path.WrapDistance(path.Distances[b] - path.Distances[a]);
         if (distance < 0.5f)
         {
             distance = 6f;

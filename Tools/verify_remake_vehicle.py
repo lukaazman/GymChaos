@@ -11,6 +11,8 @@ import sys
 from pathlib import Path
 
 import bpy
+from mathutils import Vector
+from mathutils.geometry import intersect_ray_tri
 
 ROOT = Path(__file__).resolve().parents[1]
 GLB_DIR = ROOT / "GymChaos/Assets/StreamingAssets/BodyBuilders/vehicles/remake"
@@ -18,6 +20,24 @@ CARS = ("arnold", "cbum", "jaycutler", "zyzz", "police")
 ALL = CARS + ("bus", "cloud")
 MARKERS = ("Seat", "Roof", "Wheel", "Floor", "Hinge")
 MIN_TRIS, MAX_TRIS = 1500, 8000
+
+
+def bed_surfaces(objects):
+    """Find every face crossing a sample on Arnold's rear deck."""
+    origin = Vector((0.19, 1.76, 2.5))
+    down = Vector((0, 0, -1))
+    surfaces = []
+    for obj in objects:
+        if obj.name.startswith("Marker__"):
+            continue
+        mesh = obj.data
+        mesh.calc_loop_triangles()
+        for tri in mesh.loop_triangles:
+            a, b, c = (obj.matrix_world @ mesh.vertices[i].co for i in tri.vertices)
+            hit = intersect_ray_tri(a, b, c, down, origin)
+            if hit is not None and abs(hit.z - 1.42) < 0.005:
+                surfaces.append(obj.name)
+    return surfaces
 
 
 def check(vehicle_id):
@@ -53,6 +73,8 @@ def check(vehicle_id):
         if not any("Glass" in n for n in names):
             errors.append("no glass")
     if vehicle_id in CARS:
+        if any(n.startswith("Cabin__Underbody__") for n in names):
+            errors.append("extra box below the cabin")
         for m in MARKERS:
             if f"Marker__{m}" not in names:
                 errors.append(f"Marker__{m} missing")
@@ -65,6 +87,10 @@ def check(vehicle_id):
         for group in ("Driver_Seat__", "Steering_Wheel__", "Door_Driver__Glass"):
             if not any(n.startswith(group) for n in names):
                 errors.append(f"{group} missing")
+    if vehicle_id == "arnold":
+        surfaces = bed_surfaces(objs)
+        if surfaces != ["Body__Shell"]:
+            errors.append(f"rear deck overlaps or is missing: {surfaces}")
     if vehicle_id == "police" and not {"Lamp_StrobeRed", "Lamp_StrobeBlue"} <= mats:
         errors.append("strobe lenses missing")
     if vehicle_id == "bus" and not any(n.startswith("Bus_Door") for n in names):

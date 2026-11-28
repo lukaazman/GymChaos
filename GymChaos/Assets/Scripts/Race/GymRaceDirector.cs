@@ -969,7 +969,7 @@ public sealed partial class GymRaceDirector : MonoBehaviour
             GymRaceKartEffects effects = kart.gameObject.AddComponent<GymRaceKartEffects>();
             effects.IsPlayer = spec.Player;
             effects.Camera = spec.Player ? chase : null;
-            effects.Setup(kart, car.ResolveWheels(), local);
+            effects.Setup(kart, car.ResolveWheels(), local, !spec.Flyer);
             racers.Add(racer);
             if (spec.Player)
             {
@@ -979,7 +979,7 @@ public sealed partial class GymRaceDirector : MonoBehaviour
             EnemyFighter driver = drivers[slot];
             if (driver != null && spec.Flyer)
             {
-                kart.SetFootprint(0.45f, 1.1f);
+                kart.SetFootprint(0.45f, 1.1f, 0.55f, 0.45f);
                 driver.BeginVisitorVehicleRide(car.Holder);
                 // In the air his body is flat and compact: size the compound
                 // hitboxes to the flying silhouette, not the standing one.
@@ -1003,6 +1003,7 @@ public sealed partial class GymRaceDirector : MonoBehaviour
                     Debug.LogWarning($"GYMCHAOS_RACE_DRIVER_UNSEATED racer={spec.Name}");
                 }
             }
+            kart.AttachTrack(track);
         }
         IgnoreOwnColliders();
         AttachChaosVehicleFade();
@@ -1031,7 +1032,7 @@ public sealed partial class GymRaceDirector : MonoBehaviour
 
     private void IgnoreOwnColliders()
     {
-        // Every kart sphere ignores every car body and driver; spheres still hit each other.
+        // The road spheres ignore visual car bodies and drivers.
         for (int i = 0; i < racers.Count; i++)
         {
             for (int j = 0; j < cars.Count; j++)

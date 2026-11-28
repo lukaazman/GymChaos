@@ -182,7 +182,7 @@ public partial class EnemyFighter
             body.useGravity = false;
             body.detectCollisions = visitorVehicleRideDetectCollisions;
             body.collisionDetectionMode = gokuGroundCollisionMode;
-            body.constraints |= RigidbodyConstraints.FreezePositionY;
+            body.constraints |= GroundedBodyConstraints;
         }
         SetVisitorSpawnPose(groundPosition, rotation);
         visitorDismountGroundY = groundPosition.y;

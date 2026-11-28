@@ -11,8 +11,9 @@ using UnityEngine.UI;
 public sealed class GymTutorialHud : MonoBehaviour
 {
     private GymTutorialDirector director;
-    private CanvasGroup group;
+    private RectTransform canvasRect;
     private GymTutorialCard card;
+    private GymTutorialStep displayed;
     private bool built;
 
     public bool CardVisible => card != null && card.IsShown;
@@ -25,7 +26,7 @@ public sealed class GymTutorialHud : MonoBehaviour
 
     private void LateUpdate()
     {
-        GymTutorialStep step = director != null && director.Active ? director.Current : null;
+        GymTutorialStep step = director != null && director.ShowGuidance ? director.Current : null;
         if (step == null)
         {
             if (built)
@@ -35,8 +36,24 @@ public sealed class GymTutorialHud : MonoBehaviour
             return;
         }
         EnsureBuilt();
-        card.SetContent(step.Title, step.Line, step.Key, director.Step.ToString("00"));
+        if (displayed != step)
+        {
+            displayed = step;
+            card.SetContent(step.Title, step.Line, step.Key);
+        }
+        Vector2 anchor = new Vector2(0f, -TopInsetForCanvas(canvasRect.rect.width));
+        if (card.Rect.anchoredPosition != anchor)
+        {
+            card.Rect.anchoredPosition = anchor;
+        }
         card.SetVisible(true);
+    }
+
+    internal static float TopInsetForCanvas(float width)
+    {
+        // The gameplay HUD also scales by height and keeps fixed-width corner panels.
+        if (width < 1400f) return 312f;
+        return width < 1890f ? 184f : 30f;
     }
 
     private void EnsureBuilt()
@@ -50,6 +67,7 @@ public sealed class GymTutorialHud : MonoBehaviour
         // markers must not live inside a screen canvas hierarchy.
         GameObject canvasObject = new GameObject("Tutorial HUD Canvas", typeof(RectTransform));
         canvasObject.transform.SetParent(transform, false);
+        canvasRect = (RectTransform)canvasObject.transform;
         Canvas canvas = canvasObject.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         // Above the HUD (50) and the character labels (40), below the menus.
@@ -57,10 +75,10 @@ public sealed class GymTutorialHud : MonoBehaviour
         CanvasScaler scaler = canvasObject.AddComponent<CanvasScaler>();
         GymRuntimeSettings.ConfigureBalancedCanvasScaler(scaler);
         scaler.matchWidthOrHeight = 1f;
-        group = canvasObject.AddComponent<CanvasGroup>();
+        CanvasGroup group = canvasObject.AddComponent<CanvasGroup>();
         group.interactable = false;
         group.blocksRaycasts = false;
-        card = GymTutorialCard.Create((RectTransform)canvasObject.transform, "Lesson Card");
+        card = GymTutorialCard.Create(canvasRect, "Lesson Card");
         card.SetVisible(false);
     }
 }

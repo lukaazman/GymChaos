@@ -350,7 +350,12 @@ public sealed class GymLockerMenuUI : MonoBehaviour
         new Vector2(Padding + index * (TileSize + TileGap), top);
 
     private static string RequirementFor(string key, bool members) =>
-        members ? "TALK TO UNLOCK" : RequirementForVehicle(key);
+        !members ? RequirementForVehicle(key) : key switch
+        {
+            "policeman" => "DEFEAT THE OFFICER AFTER RONNIE",
+            "larry" => "CALL LARRY AT RECEPTION",
+            _ => "TALK TO UNLOCK"
+        };
 
     private static string RequirementForVehicle(string key)
     {

@@ -190,6 +190,9 @@ public static class GymChaosGokuNimbusVerifier
         {
             return;
         }
+        GokuAura aura = goku.GetComponent<GokuAura>();
+        if (aura == null || aura.IsShowing)
+            throw new InvalidOperationException("Goku aura is missing or visible during the neutral cloud ride");
         rideSamples++;
         // The real gap: lowest boot skin under each foot against the cloud mesh.
         float leftGap = SkinSoleGap(rig.LeftFoot), rightGap = SkinSoleGap(rig.RightFoot);

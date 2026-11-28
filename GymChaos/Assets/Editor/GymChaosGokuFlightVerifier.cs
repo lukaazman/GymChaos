@@ -65,6 +65,34 @@ public static class GymChaosGokuFlightVerifier
     private static int auraFastSamples;
     private static int auraMisaligned;
     private static string auraDetails = "none";
+    private static bool groundedAuraSeen;
+    private static bool captureBaseline;
+    private static float groundedStartTime;
+    private static float peakGroundRunSpeed;
+    private static AudioSource auraPowerup;
+    private static AudioSource auraLoop;
+    private static bool chargePoseSeen;
+    private static bool chargeFadeSeen;
+    private static bool chargeEntryChecked;
+    private static Rigidbody flightBody;
+    private static Vector3 previousFlightPosition;
+    private static float previousFlightTime;
+    private static float peakFlightSpeed;
+    private static bool captureGraphics;
+    private static int chaseFrames;
+    private static float nextChaseCapture;
+    private static EnemyFighter punchTarget;
+    private static Rigidbody punchTargetBody;
+    private static Quaternion punchTargetFacing;
+    private static Vector3 punchOrigin;
+    private static Vector3 punchHeading;
+    private static Vector3 punchDirection;
+    private static float punchHealth;
+    private static float punchStarted;
+    private static int punchCase;
+    private static GameObject punchWall;
+    private static readonly System.Reflection.FieldInfo PlayerImpactField = typeof(PlayerMovement)
+        .GetField("impactVelocity", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
 
     static GymChaosGokuFlightVerifier()
     {
@@ -77,6 +105,7 @@ public static class GymChaosGokuFlightVerifier
     [MenuItem("Tools/GymChaos/Run Goku Flight Verification")]
     public static void Run()
     {
+        VerifyChargeBindings();
         SessionState.SetBool(RequestedKey, true);
         // A negative-reputation save auto-aggros every visitor, which starts
         // Goku's chase before the measured setup. Run from a neutral save.
@@ -96,6 +125,48 @@ public static class GymChaosGokuFlightVerifier
     }
 
     private static void Hook() => GymChaosVerifierHooks.Hook(Tick, PlayModeChanged);
+
+    private static void VerifyChargeBindings()
+    {
+        foreach (string variant in new[] { "Enemies", "Remake" })
+        {
+            string path = $"Characters/{variant}/goku_";
+            AnimationClip clip = Resources.Load<AnimationClip>(path + "charging");
+            GameObject rig = Resources.Load<GameObject>(path + "authored");
+            if (clip == null || rig == null)
+                throw new InvalidOperationException($"Missing Goku charging clip or rig for {variant}.");
+
+            int movingCurves = 0;
+            foreach (EditorCurveBinding binding in AnimationUtility.GetCurveBindings(clip))
+            {
+                if (binding.type != typeof(Transform) || !binding.propertyName.StartsWith("m_LocalRotation"))
+                    continue;
+                if (rig.transform.Find(binding.path) == null)
+                    throw new InvalidOperationException($"Charging curve {binding.path} does not bind on {variant}.");
+                AnimationCurve curve = AnimationUtility.GetEditorCurve(clip, binding);
+                if (curve != null && Mathf.Abs(curve.Evaluate(0f) - curve.Evaluate(clip.length * 0.5f)) > 0.01f)
+                    movingCurves++;
+            }
+            if (movingCurves < 12)
+                throw new InvalidOperationException($"Goku charging clip has only {movingCurves} moving curves on {variant}.");
+            Debug.Log($"GYMCHAOS_GOKU_CHARGE_BINDINGS_OK variant={variant} movingCurves={movingCurves}");
+        }
+    }
+
+    /// <summary>Suspends Ronnie's independent pursuit of aggressive fighters during the player chase.</summary>
+    /// <returns>The active fighter that was suspended, or null if Ronnie was already inactive.</returns>
+    internal static EnemyFighter SuspendRonnieForChase()
+    {
+        foreach (EnemyFighter fighter in UnityEngine.Object.FindObjectsByType<EnemyFighter>(FindObjectsSortMode.None))
+        {
+            if (fighter != null && fighter.Identity == BodybuilderIdentity.Ronnie)
+            {
+                fighter.gameObject.SetActive(false);
+                return fighter;
+            }
+        }
+        return null;
+    }
 
     private static void ResetState()
     {
@@ -122,6 +193,20 @@ public static class GymChaosGokuFlightVerifier
         auraFastSamples = 0;
         auraMisaligned = 0;
         auraDetails = "none";
+        groundedAuraSeen = false;
+        peakGroundRunSpeed = 0f;
+        auraPowerup = null;
+        auraLoop = null;
+        chargePoseSeen = false;
+        chargeFadeSeen = false;
+        chargeEntryChecked = false;
+        captureBaseline = Environment.GetEnvironmentVariable("GYMCHAOS_GOKU_BASELINE") == "1";
+        flightBody = null;
+        previousFlightTime = -1f;
+        peakFlightSpeed = 0f;
+        captureGraphics = SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null;
+        chaseFrames = 0;
+        nextChaseCapture = 0f;
         maxVerticalExtent = 0f;
         tailFirstSamples = 0;
         lastDetails = "none";
@@ -296,10 +381,99 @@ public static class GymChaosGokuFlightVerifier
                     throw new InvalidOperationException(
                         $"GYMCHAOS_GOKU_GROUNDED_HEIGHT_FAIL stage=settle rootAboveFloor={settledOffset:F3}");
                 }
-                goku.SetAggressiveForVerification(player);
+                SuspendRonnieForChase();
+                if (goku.GetComponent<GokuAura>() is GokuAura neutralAura && neutralAura.IsShowing)
+                {
+                    throw new InvalidOperationException("Neutral grounded Goku has an aura.");
+                }
+                MovePlayer(gokuStartPosition + Vector3.right * 5f);
+                goku.TakeMeleeHit(Vector3.zero, 1f, 0.25f);
+                flightBody = goku.GetComponent<Rigidbody>();
                 Debug.Log(
                     $"GYMCHAOS_GOKU_FLIGHT_HEIGHT_SETUP goku={goku.transform.position} " +
                     $"player={player.transform.position} groundY={groundY:F2}");
+                stage = 13;
+                groundedStartTime = Time.time;
+                stageStarted = EditorApplication.timeSinceStartup;
+                return;
+            }
+
+            if (stage == 13)
+            {
+                GokuAura aura = goku.GetComponent<GokuAura>();
+                float elapsed = Time.time - groundedStartTime;
+                if (auraPowerup == null)
+                {
+                    foreach (AudioSource source in goku.GetComponentsInChildren<AudioSource>())
+                    {
+                        if (source.clip?.name == "powerup") auraPowerup = source;
+                        if (source.clip?.name == "aura_loop") auraLoop = source;
+                    }
+                }
+                bool charging = goku.AnimationState == MixamoScanRetargetAnimator.MotionState.Charging;
+                if (charging && elapsed >= 0.35f && !chargePoseSeen)
+                {
+                    chargePoseSeen = true;
+                    if (captureGraphics)
+                    {
+                        AimPlayerCameraAtGoku();
+                        Capture(Camera.main, "goku-aura-charging.png", "goku-charge");
+                    }
+                }
+                chargeFadeSeen |= charging && aura.CurrentBlend > 0.001f && aura.CurrentBlend < 0.55f;
+                if (elapsed >= 0.5f && !chargeEntryChecked)
+                {
+                    if (!chargePoseSeen || !chargeFadeSeen || !goku.IsGokuGrounded ||
+                        auraPowerup == null || !auraPowerup.isPlaying || auraPowerup.loop ||
+                        auraLoop == null || !auraLoop.loop || auraLoop.time > 0f)
+                        throw new InvalidOperationException(
+                            $"Goku charge entry failed: pose={chargePoseSeen} fade={chargeFadeSeen} " +
+                            $"powerup={auraPowerup != null} loop={auraLoop != null}.");
+                    chargeEntryChecked = true;
+                }
+                if (goku.IsGokuGrounded &&
+                    goku.AnimationState == MixamoScanRetargetAnimator.MotionState.Running)
+                {
+                    float speed = Vector3.ProjectOnPlane(flightBody.linearVelocity, Vector3.up).magnitude;
+                    peakGroundRunSpeed = Mathf.Max(peakGroundRunSpeed, speed);
+                }
+                MovePlayer(goku.transform.position + Vector3.right * 5f);
+                if (auraLoop == null || !auraLoop.isPlaying || auraLoop.time <= 0f)
+                {
+                    if (elapsed >= 12f)
+                        throw new InvalidOperationException("Goku aura audio did not hand off to the loop.");
+                    return;
+                }
+                if (auraPowerup.isPlaying && auraLoop.time < 0.05f) return;
+                if (charging || auraPowerup.isPlaying)
+                    throw new InvalidOperationException(
+                        $"Goku did not exit charging and finish the powerup cue. " +
+                        $"charging={charging} elapsed={elapsed:F3} dsp={AudioSettings.dspTime:F3} " +
+                        $"powerup={auraPowerup.time:F3}/{auraPowerup.clip.length:F3} " +
+                        $"samples={auraPowerup.timeSamples}/{auraPowerup.clip.samples} " +
+                        $"loop={auraLoop.time:F3} samples={auraLoop.timeSamples}.");
+                // Measure the pulse after Rigidbody damping, rather than the 21.6 m/s command.
+                float expectedRunSpeed = 21.6f * (1f - flightBody.linearDamping * Time.fixedDeltaTime);
+                if (Mathf.Abs(peakGroundRunSpeed - expectedRunSpeed) > 0.2f)
+                    throw new InvalidOperationException(
+                        $"GYMCHAOS_GOKU_RUN_SPEED_FAIL measured={peakGroundRunSpeed:F2}m/s " +
+                        $"expected={expectedRunSpeed:F2}m/s");
+                Debug.Log($"GYMCHAOS_GOKU_RUN_SPEED_OK measured={peakGroundRunSpeed:F2}m/s");
+                Debug.Log($"GYMCHAOS_GOKU_CHARGE_OK fade={chargeFadeSeen} loop={auraLoop.time:F3}s");
+                groundedAuraSeen = goku.IsGokuGrounded && aura != null && aura.IsShowing &&
+                    aura.CurrentBlend >= 0.7f;
+                AimPlayerCameraAtGoku();
+                if (groundedAuraSeen)
+                {
+                    VerifyAuraVolume(aura);
+                    VerifyAuraAllocations(aura);
+                }
+                if (captureGraphics)
+                {
+                    Capture(Camera.main, "goku-aura-grounded.png");
+                    CapturePortraits();
+                }
+                StartLongFlight();
                 stage = 1;
                 stageStarted = EditorApplication.timeSinceStartup;
                 return;
@@ -315,9 +489,17 @@ public static class GymChaosGokuFlightVerifier
                     MovePlayer(goku.transform.position + away.normalized * 9f);
                 }
                 AimPlayerCameraAtGoku();
+                if (!captureBaseline)
+                {
+                    VerifyActiveAura();
+                    CaptureChaseFrame();
+                }
+                if (!auraLoop.isPlaying || auraPowerup.isPlaying)
+                    throw new InvalidOperationException("Goku's aura audio changed when he took off during the same chase.");
 
                 if (goku.IsFlying)
                 {
+                    SampleFlightSpeed();
                     SampleFlightRoot();
                     Sample();
                     SampleAura();
@@ -401,6 +583,8 @@ public static class GymChaosGokuFlightVerifier
 
             if (stage == 4)
             {
+                VerifyActiveAura();
+                CaptureChaseFrame();
                 obstacleSawFlight |= goku.IsFlying;
                 if (goku.IsFlying)
                 {
@@ -450,6 +634,8 @@ public static class GymChaosGokuFlightVerifier
 
             if (stage == 5)
             {
+                VerifyActiveAura();
+                CaptureChaseFrame();
                 // The chase ends in a punch. Goku must have landed first: the
                 // first punch after the flight starts from the floor.
                 if (goku.AttackStartsForVerification > attackStartsBefore)
@@ -470,7 +656,11 @@ public static class GymChaosGokuFlightVerifier
                             $"GYMCHAOS_GOKU_GROUNDED_HEIGHT_FAIL stage=punch {details}");
                     }
                     Debug.Log($"GYMCHAOS_GOKU_LANDED_PUNCH_OK {details}");
-                    // Saiyan punch: 3x a member's damage, much stronger knockback.
+                    if (captureGraphics)
+                    {
+                        AimPlayerCameraAtGoku();
+                        Capture(Camera.main, "landed-punch.png");
+                    }
                     EnemyFighter member = null;
                     foreach (EnemyFighter f in UnityEngine.Object.FindObjectsByType<EnemyFighter>(FindObjectsSortMode.None))
                     {
@@ -481,11 +671,13 @@ public static class GymChaosGokuFlightVerifier
                     Vector3 gokuImpact = goku.GetGokuPlayerImpact(Vector3.forward);
                     float horizontalPush = new Vector2(gokuImpact.x, gokuImpact.z).magnitude;
                     string punch = $"damage={gokuDamage:F1} memberDamage={memberDamage:F1} push={horizontalPush:F1} lift={gokuImpact.y:F1}";
-                    if (Mathf.Abs(gokuDamage - memberDamage * 3f) > 0.01f || horizontalPush < 9f * 1.5f || gokuImpact.y < 2f)
+                    if (Mathf.Abs(gokuDamage - memberDamage * 6f) > 0.01f ||
+                        Mathf.Abs(horizontalPush - 32.4f) > 0.01f || Mathf.Abs(gokuImpact.y - 4.8f) > 0.01f)
                     {
                         throw new InvalidOperationException($"GYMCHAOS_GOKU_PUNCH_POWER_FAIL {punch}");
                     }
                     Debug.Log($"GYMCHAOS_GOKU_PUNCH_POWER_OK {punch}");
+                    Debug.Log("GYMCHAOS_GOKU_AURA_CHASE_OK aggression through grounded punch");
                     SetUpGroundChase();
                     stage = 6;
                     stageStarted = EditorApplication.timeSinceStartup;
@@ -645,7 +837,7 @@ public static class GymChaosGokuFlightVerifier
                 {
                     Debug.Log($"GYMCHAOS_GOKU_FOLLOW_OUTSIDE_OK seconds=" +
                         $"{EditorApplication.timeSinceStartup - stageStarted:F1} gap={gap:F2}");
-                    Finish(0);
+                    BeginPunchChecks();
                     return;
                 }
                 if (EditorApplication.timeSinceStartup - stageStarted > 25d)
@@ -654,6 +846,23 @@ public static class GymChaosGokuFlightVerifier
                         $"GYMCHAOS_GOKU_FOLLOW_OUTSIDE_FAIL goku={goku.transform.position} gap={gap:F2} " +
                         $"flying={goku.IsGokuFlightActive} reason={goku.ChaseStopReasonForVerification}");
                 }
+            }
+            if (stage == 14)
+            {
+                SamplePunchCheck();
+            }
+            if (stage == 15 && Time.time - punchStarted >= 0.22f)
+            {
+                float corpseTurn = Quaternion.Angle(punchTargetFacing, punchTargetBody.rotation);
+                if (!punchTarget.IsDead || corpseTurn < 5f)
+                    throw new InvalidOperationException($"Lethal melee hit did not tumble the corpse: angle={corpseTurn:F2}.");
+                Debug.Log($"GYMCHAOS_MELEE_CORPSE_TUMBLE_OK angle={corpseTurn:F2}");
+                if (goku.GetComponent<GokuAura>().IsShowing)
+                    throw new InvalidOperationException("Goku's aura remained visible after calming down.");
+                if (auraPowerup.isPlaying || auraLoop.isPlaying)
+                    throw new InvalidOperationException("Goku's aura audio kept playing after calming down.");
+                Debug.Log("GYMCHAOS_GOKU_AURA_RELEASE_OK");
+                Finish(0);
             }
         }
         catch (Exception exception)
@@ -674,7 +883,8 @@ public static class GymChaosGokuFlightVerifier
             UnityEngine.Object.Destroy(obstacle);
             obstacle = null;
         }
-        Vector3 playerPosition = player.transform.position;
+        // Use the open west aisle so the flight phase cannot leave the ground test's goal inside equipment.
+        Vector3 playerPosition = gokuStartPosition + new Vector3(1.8f, 0f, 1.25f);
         Vector3[] axes = { Vector3.right, Vector3.left, Vector3.forward, Vector3.back };
         System.Collections.Generic.List<Vector3> route = new System.Collections.Generic.List<Vector3>();
         foreach (Vector3 axis in axes)
@@ -693,8 +903,9 @@ public static class GymChaosGokuFlightVerifier
             groundWall.transform.SetPositionAndRotation(wallCenter, Quaternion.LookRotation(axis, Vector3.up));
             groundWall.transform.localScale = new Vector3(2.6f, 3.2f, 0.3f);
             Physics.SyncTransforms();
-            if (goku.TryBuildVisitorRoute(new Vector3(playerPosition.x, floorTopY, playerPosition.z), route))
+            if (goku.TryBuildVisitorRoute(playerPosition, route))
             {
+                MovePlayer(playerPosition);
                 goku.SetAggressiveForVerification(player);
                 groundRouteSeen = false;
                 groundNoClearSince = 0d;
@@ -826,7 +1037,7 @@ public static class GymChaosGokuFlightVerifier
         return world;
     }
 
-    private static void Capture(Camera camera, string fileName)
+    private static void Capture(Camera camera, string fileName, string captureFolder = "goku-aura-volume")
     {
         if (camera == null)
         {
@@ -842,7 +1053,8 @@ public static class GymChaosGokuFlightVerifier
         image.ReadPixels(new Rect(0, 0, 960, 540), 0, 0);
         image.Apply();
         string directory = System.IO.Path.GetFullPath(
-            System.IO.Path.Combine(Application.dataPath, "..", "..", "Logs", "verify"));
+            System.IO.Path.Combine(Application.dataPath, "..", "..", "Logs", "agent", captureFolder,
+                captureBaseline ? "before" : "after"));
         System.IO.Directory.CreateDirectory(directory);
         System.IO.File.WriteAllBytes(
             System.IO.Path.Combine(directory, fileName), image.EncodeToPNG());
@@ -852,6 +1064,292 @@ public static class GymChaosGokuFlightVerifier
         target.Release();
         UnityEngine.Object.Destroy(target);
         Debug.Log($"GYMCHAOS_GOKU_FLIGHT_CAPTURE file={fileName}");
+    }
+
+    private static void VerifyActiveAura()
+    {
+        GokuAura aura = goku.GetComponent<GokuAura>();
+        if (aura == null || !aura.IsShowing || aura.CurrentBlend < 0.7f)
+        {
+            throw new InvalidOperationException(
+                $"GYMCHAOS_GOKU_AURA_CHASE_FAIL stage={stage} " +
+                $"blend={(aura != null ? aura.CurrentBlend : 0f):F2} hunting={goku.HasGokuCombatAura}");
+        }
+    }
+
+    private static void VerifyAuraVolume(GokuAura aura)
+    {
+        MeshFilter mesh = aura.transform.Find("Goku Aura Flames").GetComponent<MeshFilter>();
+        Bounds body = BakeWorldBounds((SkinnedMeshRenderer)FindBodyRenderer());
+        float height = body.size.y;
+        float top = float.NegativeInfinity;
+        float outerTop = float.NegativeInfinity;
+        float topRadius = 0f;
+        int sectors = 0;
+        foreach (Vector3 vertex in mesh.sharedMesh.vertices)
+        {
+            Vector3 point = mesh.transform.TransformPoint(vertex);
+            Vector3 flat = Vector3.ProjectOnPlane(point - body.center, Vector3.up);
+            float radius = flat.magnitude / height;
+            if (point.y > top)
+            {
+                top = point.y;
+                topRadius = radius;
+            }
+            if (radius >= 0.34f)
+            {
+                outerTop = Mathf.Max(outerTop, point.y);
+                if (point.y >= body.min.y + height * 0.15f && point.y <= body.min.y + height * 0.95f)
+                {
+                    float angle = Mathf.Atan2(flat.z, flat.x) * Mathf.Rad2Deg;
+                    sectors |= 1 << (Mathf.FloorToInt((angle + 180f) / 45f) & 7);
+                }
+            }
+        }
+        float crown = (top - body.max.y) / height;
+        float falloff = (top - outerTop) / height;
+        if (sectors != 255 || crown < 0.34f || topRadius > 0.24f ||
+            falloff < 0.16f || float.IsInfinity(falloff))
+        {
+            throw new InvalidOperationException(
+                $"GYMCHAOS_GOKU_AURA_DEPTH_FAIL sectors={sectors:X2} crown={crown:F2} " +
+                $"topRadius={topRadius:F2} falloff={falloff:F2}");
+        }
+        Debug.Log($"GYMCHAOS_GOKU_AURA_DEPTH_OK sectors={sectors:X2} crown={crown:F2} falloff={falloff:F2}");
+    }
+
+    private static void VerifyAuraAllocations(GokuAura aura)
+    {
+        var update = (Action)Delegate.CreateDelegate(typeof(Action), aura, "LateUpdate");
+        update();
+        long ticks = System.Diagnostics.Stopwatch.GetTimestamp();
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 32; i++)
+            update();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        if (allocated != 0)
+            throw new InvalidOperationException($"Goku aura allocated {allocated} bytes over 32 pose updates.");
+        double averageMicros = (System.Diagnostics.Stopwatch.GetTimestamp() - ticks) *
+            1_000_000d / (System.Diagnostics.Stopwatch.Frequency * 32d);
+        Debug.Log($"GYMCHAOS_GOKU_AURA_ALLOCATIONS_OK bytes=0 samples=32 meanUs={averageMicros:F1}");
+    }
+
+    private static void BeginPunchChecks()
+    {
+        player.SetCinematicLock(true);
+        foreach (EnemyFighter fighter in UnityEngine.Object.FindObjectsByType<EnemyFighter>(FindObjectsSortMode.None))
+        {
+            if (fighter == goku) continue;
+            if (punchTarget == null && !fighter.IsDead && !fighter.IsPassive && !fighter.IsPolice)
+            {
+                punchTarget = fighter;
+            }
+            fighter.gameObject.SetActive(false);
+        }
+        if (punchTarget == null)
+            throw new InvalidOperationException("No living NPC target for Goku's connected punch.");
+
+        punchTargetBody = punchTarget.GetComponent<Rigidbody>();
+        Vector3 center = gokuStartPosition + Vector3.right * 2f;
+        for (int i = 0; i < 16; i++)
+        {
+            Vector3 heading = Quaternion.Euler(0f, i * 22.5f, 0f) * Vector3.right;
+            if (!Physics.SphereCast(center + Vector3.up * 1.2f, 0.42f, heading, out _, 6.7f,
+                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) &&
+                floorArea.Contains(new Vector3(center.x, floorArea.center.y, center.z) + heading * 6.7f))
+            {
+                punchOrigin = center;
+                punchHeading = heading;
+                stage = 14;
+                StartPunchCheck(0);
+                return;
+            }
+        }
+        throw new InvalidOperationException("No clear lane for Goku's punch verification.");
+    }
+
+    private static void StartPunchCheck(int check)
+    {
+        punchCase = check;
+        goku.ResetAggressionForVerification();
+        Quaternion facing = Quaternion.LookRotation(punchHeading);
+        goku.transform.SetPositionAndRotation(punchOrigin, facing);
+        goku.SetVisitorSpawnPose(punchOrigin, facing, true);
+        CharacterController controller = player.GetComponent<CharacterController>();
+        float playerY = floorTopY + controller.height * 0.5f - controller.center.y + 0.02f;
+        if (check == 0)
+        {
+            Vector3 miss = punchOrigin + punchHeading * 6.5f;
+            miss.y = playerY;
+            MovePlayer(miss, false);
+            punchHealth = player.CurrentHealth;
+            goku.BeginPunchForVerification(player.transform);
+        }
+        else
+        {
+            MixamoScanRetargetAnimator animator = goku.VehicleBodyAnimator;
+            Vector3 point = punchOrigin + punchHeading * 0.9f;
+            if (animator.SamplePunchContactForVerification(out Vector3 left, out Vector3 right, out _))
+            {
+                point = Vector3.Dot(left - punchOrigin, punchHeading) >= Vector3.Dot(right - punchOrigin, punchHeading)
+                    ? left : right;
+            }
+            punchDirection = Vector3.ProjectOnPlane(point - punchOrigin, Vector3.up).normalized;
+            if (check == 3)
+            {
+                Vector3 away = punchOrigin + punchHeading * 6.5f;
+                away.y = playerY;
+                MovePlayer(away, false);
+                punchTarget.gameObject.SetActive(true);
+                punchTarget.ResetAggressionForVerification();
+                point.y = floorTopY;
+                Quaternion targetFacing = Quaternion.LookRotation(-punchDirection);
+                punchTargetFacing = targetFacing;
+                punchTarget.transform.SetPositionAndRotation(point, targetFacing);
+                punchTarget.SetVisitorSpawnPose(point, targetFacing, true);
+                punchTarget.TakeMeleeHit(Vector3.zero, 1f, 0.65f, goku);
+                IgnoreGokuContactCollision(punchTarget.transform);
+                punchHealth = punchTarget.CurrentHealth;
+                goku.TakeMeleeHit(Vector3.zero, 1f, 0f, punchTarget);
+                goku.BeginPunchForVerification(punchTarget.transform);
+            }
+            else
+            {
+                point.y = playerY;
+                MovePlayer(point, false);
+                IgnoreGokuContactCollision(player.transform);
+                if (check == 2)
+                {
+                    punchWall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    punchWall.name = "Goku Punch Verification Wall";
+                    Vector3 wallPoint = player.transform.position + punchDirection * 0.83f;
+                    wallPoint.y = floorTopY + 1.5f;
+                    punchWall.transform.SetPositionAndRotation(wallPoint, Quaternion.LookRotation(punchDirection));
+                    punchWall.transform.localScale = new Vector3(2f, 3f, 0.2f);
+                }
+                punchHealth = player.CurrentHealth;
+                goku.SetAggressiveForVerification(player);
+                goku.BeginPunchForVerification(player.transform);
+            }
+        }
+        Physics.SyncTransforms();
+        Debug.Log($"GYMCHAOS_GOKU_PUNCH_SETUP case={check} attacker={goku.transform.position} " +
+            $"target={goku.CurrentTarget.position} heading={punchDirection}");
+        punchStarted = Time.time;
+    }
+
+    private static void IgnoreGokuContactCollision(Transform target)
+    {
+        Collider[] targetColliders = target.GetComponentsInChildren<Collider>();
+        foreach (Collider gokuCollider in goku.GetComponentsInChildren<Collider>())
+        {
+            foreach (Collider targetCollider in targetColliders)
+            {
+                Physics.IgnoreCollision(gokuCollider, targetCollider);
+            }
+        }
+    }
+
+    private static void SamplePunchCheck()
+    {
+        float damage = punchHealth - (punchCase == 3 ? punchTarget.CurrentHealth : player.CurrentHealth);
+        if (punchCase == 0)
+        {
+            if (damage > 0.01f)
+                throw new InvalidOperationException($"Goku damaged a missed target by {damage:F2}.");
+            if (Time.time - punchStarted < 0.5f) return;
+            StartPunchCheck(1);
+            return;
+        }
+        if (damage <= 0.01f)
+        {
+            if (Time.time - punchStarted > 1.2f)
+                throw new InvalidOperationException($"Goku's punch did not connect in case {punchCase}.");
+            return;
+        }
+
+        Vector3 impact = punchCase == 3
+            ? punchTargetBody.linearVelocity * punchTargetBody.mass
+            : (Vector3)PlayerImpactField.GetValue(player);
+        float knockback = Vector3.Dot(impact, punchDirection);
+        float expectedDamage = punchCase == 3 ? 10f : 30f;
+        bool validImpact = punchCase == 1 ? Mathf.Abs(knockback - 32.4f) < 0.15f
+            : punchCase == 2 ? knockback >= 0f && knockback < 5f
+            : knockback >= 14f && knockback <= 18.1f;
+        if (Mathf.Abs(damage - expectedDamage) > 0.01f || !validImpact)
+            throw new InvalidOperationException($"Goku punch case {punchCase}: damage={damage:F2} impact={knockback:F2}");
+
+        Debug.Log($"GYMCHAOS_GOKU_CONNECTED_PUNCH_OK case={punchCase} damage={damage:F2} knockback={knockback:F2}");
+        if (punchCase == 3)
+        {
+            VerifyActiveAura();
+            float liveTurn = Quaternion.Angle(punchTargetFacing, punchTargetBody.rotation);
+            if (liveTurn > 0.3f || punchTargetBody.angularVelocity.sqrMagnitude > 0.0004f ||
+                (punchTargetBody.constraints & RigidbodyConstraints.FreezeRotation) != RigidbodyConstraints.FreezeRotation)
+                throw new InvalidOperationException(
+                    $"GYMCHAOS_MELEE_UPRIGHT_FAIL angle={liveTurn:F2} spin={punchTargetBody.angularVelocity.magnitude:F3}.");
+            Debug.Log($"GYMCHAOS_MELEE_UPRIGHT_OK angle={liveTurn:F2} knockback={knockback:F2}");
+            punchTarget.TakeMeleeHit(punchDirection * 18f, punchTarget.CurrentHealth, 0.1f);
+            goku.ResetAggressionForVerification();
+            stage = 15;
+            punchStarted = Time.time;
+            return;
+        }
+        if (punchWall != null)
+        {
+            punchWall.SetActive(false);
+            UnityEngine.Object.Destroy(punchWall);
+        }
+        StartPunchCheck(punchCase + 1);
+    }
+
+    private static void CaptureChaseFrame()
+    {
+        if (!captureGraphics || chaseFrames >= 28 || Time.time < nextChaseCapture)
+        {
+            return;
+        }
+        nextChaseCapture = Time.time + 0.067f;
+        Capture(Camera.main, $"chase-{chaseFrames++:00}.png");
+    }
+
+    private static void CapturePortraits()
+    {
+        Vector3 center = goku.transform.position + Vector3.up * 2.15f;
+        const float distance = 4.9f;
+        Camera camera = new GameObject("Goku Aura Portrait Camera").AddComponent<Camera>();
+        camera.enabled = false;
+        camera.fieldOfView = 58f;
+        Vector3 front = goku.transform.forward;
+        Vector3 side = goku.transform.right;
+        Vector3 nearFront = (front - side * 0.48f).normalized;
+        camera.transform.SetPositionAndRotation(center + nearFront * distance, Quaternion.LookRotation(-nearFront));
+        Capture(camera, "grounded-front.png");
+        Vector3 offset = (front - side).normalized * distance;
+        camera.transform.SetPositionAndRotation(center + offset, Quaternion.LookRotation(-offset));
+        Capture(camera, "grounded-three-quarter.png");
+        Renderer shell = goku.transform.Find("Goku Aura Flames").GetComponent<Renderer>();
+        Material material = shell.sharedMaterial;
+        int flowTime = Shader.PropertyToID("_FlowTime");
+        float phase = material.GetFloat(flowTime);
+        for (int frame = 0; frame < 16; frame++)
+        {
+            material.SetFloat(flowTime, phase + frame / 12f);
+            Capture(camera, $"shell-motion-{frame:00}.png");
+        }
+        material.SetFloat(flowTime, phase);
+        camera.transform.SetPositionAndRotation(center - side * distance, Quaternion.LookRotation(side));
+        Capture(camera, "grounded-side.png");
+        camera.transform.SetPositionAndRotation(center + offset, Quaternion.LookRotation(-offset));
+        GymTimeOfDay clock = GymTimeOfDay.Instance;
+        if (clock != null)
+        {
+            float time = clock.Time01;
+            clock.SetTimeForVerification(0.95f);
+            Capture(camera, "grounded-night.png");
+            clock.SetTimeForVerification(time);
+        }
+        UnityEngine.Object.Destroy(camera.gameObject);
     }
 
     private static Renderer FindBodyRenderer()
@@ -878,6 +1376,13 @@ public static class GymChaosGokuFlightVerifier
 
     private static void Evaluate()
     {
+        if (!groundedAuraSeen || Mathf.Abs(peakFlightSpeed - 21.6f) > 0.15f)
+        {
+            throw new InvalidOperationException(
+                $"GYMCHAOS_GOKU_AURA_CHASE_FAIL groundedAura={groundedAuraSeen} " +
+                $"peakFlightSpeed={peakFlightSpeed:F2} baseline={captureBaseline}");
+        }
+        Debug.Log($"GYMCHAOS_GOKU_FLIGHT_SPEED_OK peak={peakFlightSpeed:F2}m/s");
         StringBuilder summary = new StringBuilder();
         summary.Append($"samples={flyingSamples} invisible={invisibleSamples} tailFirst={tailFirstSamples} ");
         summary.Append($"maxTop={worstTop:F2} minBottom={worstBottomLow:F2} maxBottom={worstBottomHigh:F2} ");
@@ -897,9 +1402,24 @@ public static class GymChaosGokuFlightVerifier
         stage = 2;
     }
 
-    // Super Saiyan aura: visible for the whole flight, drawn by the flame
-    // sheets (the old enlarged skinned body copy is gone), and its flames
-    // stream back behind him while he flies fast.
+    private static void SampleFlightSpeed()
+    {
+        if (Time.fixedTime <= previousFlightTime)
+        {
+            return;
+        }
+        Vector3 position = flightBody.position;
+        if (previousFlightTime >= 0f)
+        {
+            float speed = Vector3.ProjectOnPlane(position - previousFlightPosition, Vector3.up)
+                .magnitude / (Time.fixedTime - previousFlightTime);
+            peakFlightSpeed = Mathf.Max(peakFlightSpeed, speed);
+        }
+        previousFlightPosition = position;
+        previousFlightTime = Time.fixedTime;
+    }
+
+    // The flame mesh follows the flying pose and streams behind actual motion.
     private static void SampleAura()
     {
         GokuAura aura = goku.GetComponent<GokuAura>();

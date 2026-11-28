@@ -161,7 +161,9 @@ public static class GymChaosLockerDoorwayPassVerifier
         if (Time.frameCount < 3) return;
         player = UnityEngine.Object.FindAnyObjectByType<PlayerMovement>();
         GymVisitorDirector director = UnityEngine.Object.FindAnyObjectByType<GymVisitorDirector>();
-        bool roomReady = GymBackRoomBuilder.TryGetLockerVisitPose(out destination, out _);
+        // Runtime GLB loads stall frames, and the clamped frame time slows the walkers.
+        bool roomReady = GymBackRoomBuilder.TryGetLockerVisitPose(out destination, out _) &&
+            RuntimeGlbSceneLoader.PendingCount == 0;
         if (player == null || director == null || !roomReady)
         {
             if (now - started > 40d)
@@ -233,9 +235,9 @@ public static class GymChaosLockerDoorwayPassVerifier
             entererAgent.LockerVisitCrowdPassCountForVerification;
         sidestepsBefore = exiterAgent.LockerVisitSidestepCountForVerification +
             entererAgent.LockerVisitSidestepCountForVerification;
-        // Start in the same frame: a roaming member is clamped to the main
+        // The exiter starts just inside the door (its spawn point), not at the locker bank. Same frame: a roaming member is clamped to the main
         // floor, which would pull the exiter back out of the locker room.
-        if (!exiterAgent.BeginLockerReturnForVerification(destination))
+        if (!exiterAgent.BeginLockerReturnForVerification(new Vector3(doorX, floorY, doorZ - 2.3f)))
             throw new InvalidOperationException("exit walk did not start");
         Next(3, now);
     }

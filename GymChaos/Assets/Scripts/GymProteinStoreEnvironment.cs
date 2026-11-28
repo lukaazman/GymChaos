@@ -601,6 +601,7 @@ public static class GymProteinStoreEnvironment
 
         MeshRenderer[] renderers =
             loaded.GetComponentsInChildren<MeshRenderer>(true);
+        bool hasLegacyTill = false;
         for (int index = 0; index < renderers.Length; index++)
         {
             MeshRenderer renderer = renderers[index];
@@ -608,11 +609,20 @@ public static class GymProteinStoreEnvironment
             // Only the shell casts shadows: it keeps the sun out of the shop
             // without paying for thousands of small product casters.
             string name = renderer.name;
+            if (name == "Counter_Till" || name.StartsWith("Counter_Till Primitive ", StringComparison.Ordinal))
+            {
+                hasLegacyTill = true;
+                renderer.enabled = false;
+                continue;
+            }
             // The GLB's parked door leaves are replaced by the runtime
             // automatic door (CreateAutomaticDoor).
-            if (name.StartsWith("Door_Leaves", StringComparison.Ordinal) ||
+            // Older bundled models also contain the removed interior wall stripe.
+            if (name == "Interior_Accents" ||
+                name.StartsWith("Door_Leaves", StringComparison.Ordinal) ||
                 (renderer.transform.parent != null &&
-                 renderer.transform.parent.name.StartsWith("Door_Leaves", StringComparison.Ordinal)))
+                 (renderer.transform.parent.name == "Interior_Accents" ||
+                  renderer.transform.parent.name.StartsWith("Door_Leaves", StringComparison.Ordinal))))
             {
                 renderer.enabled = false;
                 continue;
@@ -657,6 +667,20 @@ public static class GymProteinStoreEnvironment
         {
             StoreBounds = GymShared.CalculateRendererBounds(loaded);
             CreateRuntimeInteriorLights(loaded);
+        }
+
+        Vector3 counterOrigin = loaded.transform.position;
+        Vector3 monitorPosition = LocalToWorld(counterOrigin, new Vector2(-7.8f, -6.82f));
+        monitorPosition.y = floorY + 1.05f;
+        GymCheckoutMonitor.Place(loaded.transform, "Protein checkout monitor", monitorPosition, StoreWorkerPoint);
+        if (hasLegacyTill)
+        {
+            // The shipped till combines its old screen and its card terminal.
+            Material terminalMaterial = GymMaterialLibrary.Lit("Checkout card terminal", new Color(0.035f, 0.041f, 0.048f), 0f, 0.43f);
+            Vector3 terminal = LocalToWorld(counterOrigin, new Vector2(-7.03f, -6.52f));
+            terminal.y = floorY + 1.075f;
+            CreateVisualBox("Checkout card terminal", loaded.transform, terminal,
+                new Vector3(0.14f, 0.05f, 0.20f), terminalMaterial);
         }
 
         Debug.Log(

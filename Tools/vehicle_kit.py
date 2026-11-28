@@ -491,12 +491,6 @@ def build_interior(k):
         d = u * math.cos(math.radians(a)) + v * math.sin(math.radians(a))
         rim.add(beam(centre + d * 0.03, centre + d * (rim_r - 0.01), 0.018))
     rim.add(cylinder(centre - normal * 0.17, normal, 0.02, 0.3, 6))
-    under = s.get("underbody")
-    if under:
-        # Footwell skid pan: a 2.5 m driver's feet reach below a low car's floor;
-        # this reads as the dark chassis between the wheels (OG cars do the same).
-        k.part(f"Cabin__Underbody__{pal.get('trim', '0E0E0F')}").add(
-            span_box((-under["hw"], sy - under["front"], under["bottom"]), (under["hw"], sy + under["rear"], floor_z + under.get("top", 0.025)), 0.01))
     marker("Marker__Seat", (sx, sy, cush))
     marker("Marker__Roof", (sx, sy + 0.01, roof_in))
     marker("Marker__Wheel", tuple(centre))

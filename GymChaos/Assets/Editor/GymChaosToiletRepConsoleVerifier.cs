@@ -17,6 +17,7 @@ public static class GymChaosToiletRepConsoleVerifier
     private const string RequestedKey = "GymChaos.ToiletRepConsoleVerificationRequested";
     private static double startedAt;
     private static double phaseStartedAt;
+    private static double swingStartedAt;
     private static bool finished;
     private static int resultCode;
     private static int phase;
@@ -86,23 +87,25 @@ public static class GymChaosToiletRepConsoleVerifier
                     phaseStartedAt = now;
                     break;
                 case 1:
-                    toilet = UnityEngine.Object.FindAnyObjectByType<GymToiletSeat>();
-                    if (toilet == null || !toilet.IsBoundForVerification)
+                    toilet = GameObject.Find("Toilet Seat")?.GetComponent<GymToiletSeat>();
+                    GymToiletSeat[] seats = UnityEngine.Object.FindObjectsByType<GymToiletSeat>(FindObjectsSortMode.None);
+                    if (toilet == null || seats.Length != 3 || Array.Exists(seats, seat => !seat.IsBoundForVerification))
                     {
                         if (now - phaseStartedAt > 40d)
                             throw new InvalidOperationException("Toilet seat and lid never bound");
                         return;
                     }
                     CheckToiletLayout();
+                    CaptureBathroom();
                     CheckClosed("initial");
                     CaptureToilet("closed");
                     toiletSoundsBefore = SoundCount(GymSoundEffect.ToiletSeat);
                     toilet.Toggle();
+                    swingStartedAt = Time.timeAsDouble;
                     phase = 2;
-                    phaseStartedAt = now;
                     break;
                 case 2:
-                    if (now - phaseStartedAt < 1.0d) return;
+                    if (Time.timeAsDouble - swingStartedAt < 0.35d) return;
                     if (!toilet.IsSeatUp ||
                         Mathf.Abs(toilet.SeatAngleForVerification - 92f) > 2f ||
                         Mathf.Abs(toilet.LidAngleForVerification - 96f) > 2f)
@@ -114,11 +117,11 @@ public static class GymChaosToiletRepConsoleVerifier
                     RequirePrompt("Close toilet");
                     CaptureToilet("open");
                     toilet.Toggle();
+                    swingStartedAt = Time.timeAsDouble;
                     phase = 3;
-                    phaseStartedAt = now;
                     break;
                 case 3:
-                    if (now - phaseStartedAt < 1.0d) return;
+                    if (Time.timeAsDouble - swingStartedAt < 0.35d) return;
                     CheckClosed("after close");
                     RequirePrompt("Open toilet");
                     int sounds = SoundCount(GymSoundEffect.ToiletSeat) - toiletSoundsBefore;
@@ -219,15 +222,41 @@ public static class GymChaosToiletRepConsoleVerifier
             else bounds.Encapsulate(renderer.bounds);
         }
         if (!any) throw new InvalidOperationException("Toilet has no renderers");
-        if (Mathf.Abs(bounds.size.y - 1.2f) > 0.05f)
-            throw new InvalidOperationException($"Toilet height {bounds.size.y:F2} is not 1.2x");
+        if (Mathf.Abs(bounds.size.y - 1.45f) > 0.05f)
+            throw new InvalidOperationException($"Toilet height {bounds.size.y:F2} is not 1.45 m");
         if (GameObject.Find("Toilet paper roll") == null)
             throw new InvalidOperationException("Toilet paper roll missing");
-        GameObject plate = GameObject.Find("Toilet paper holder plate");
-        float wallX = plate != null ? plate.transform.position.x + 0.012f : float.NaN;
-        float backGap = wallX - bounds.max.x;
+        GameObject backRoom = toiletObject.transform.parent.gameObject;
+        float backWallZ = backRoom.transform.Find("Locker Room North Wall Right") != null
+            ? backRoom.transform.Find("Locker Room North Wall Right").position.z - 0.12f
+            : float.NaN;
+        float backGap = backWallZ - bounds.max.z;
         if (float.IsNaN(backGap) || backGap < -0.01f || backGap > 0.08f)
             throw new InvalidOperationException($"Toilet back is {backGap:F3} m from the wall");
+        float previousZ = 0f;
+        for (int index = 1; index <= 4; index++)
+        {
+            Transform urinal = backRoom.transform.Find("Wall urinal " + index);
+            if (urinal == null || urinal.GetComponent<BoxCollider>() == null ||
+                GymShared.CalculateRendererBounds(urinal.gameObject).size.y < 1.02f)
+                throw new InvalidOperationException($"Urinal {index} did not load at its enlarged size");
+            float z = urinal.position.z;
+            if (index > 1 && Mathf.Abs(previousZ - z - 1.67f) > 0.02f)
+                throw new InvalidOperationException("Urinal spacing is uneven");
+            previousZ = z;
+        }
+        float wallX = backRoom.transform.Find("Locker Room East Wall").position.x - 0.12f;
+        for (int index = 1; index <= 3; index++)
+        {
+            Transform sink = backRoom.transform.Find("Authored sink " + index);
+            if (sink == null)
+                throw new InvalidOperationException($"Sink {index} did not load");
+            Bounds sinkBounds = GymShared.CalculateRendererBounds(sink.gameObject);
+            float gap = wallX - sinkBounds.max.x;
+            if (sinkBounds.size.y < 1.22f || gap < 0f || gap > 0.09f)
+                throw new InvalidOperationException($"Sink {index}: height={sinkBounds.size.y:F3} wall gap={gap:F3}");
+        }
+        Debug.Log("GYMCHAOS_BATHROOM_FIXTURE_SCALE_OK toilets=3 urinals=4 sinks=3 uniform=true");
         foreach (GymBackRoomInteractable item in GymBackRoomInteractable.RegisteredInteractables)
         {
             if (item != null && item.DisplayName != null &&
@@ -320,9 +349,24 @@ public static class GymChaosToiletRepConsoleVerifier
         foreach (Renderer renderer in toiletObject.GetComponentsInChildren<Renderer>())
             bounds.Encapsulate(renderer.bounds);
         Vector3 look = bounds.center + Vector3.down * 0.1f;
-        Shoot("toilet-" + label, look + new Vector3(-1.5f, 0.75f, -0.7f), look, 55f);
+        Shoot("toilet-" + label, look + new Vector3(0.2f, 0.75f, -1.70f), look, 55f);
         if (label == "open")
-            Shoot("toilet-open-top", look + new Vector3(-0.75f, 1.05f, 0f), look + Vector3.down * 0.1f, 55f);
+            Shoot("toilet-open-top", look + new Vector3(0.15f, 1.05f, -0.75f), look + Vector3.down * 0.1f, 55f);
+    }
+
+    private static void CaptureBathroom()
+    {
+        if (!CanCapture) return;
+        Vector3 first = GameObject.Find("Authored toilet").transform.position;
+        Shoot("bathroom-stalls", first + new Vector3(1.85f, 1.8f, -5.1f),
+            first + new Vector3(1.85f, 0.98f, -1.04f), 64f);
+        Vector3 urinal = (GameObject.Find("Wall urinal 2").transform.position +
+            GameObject.Find("Wall urinal 3").transform.position) * 0.5f;
+        Shoot("bathroom-urinals", urinal + new Vector3(3.95f, 1.40f, -0.8f),
+            urinal + Vector3.up * 0.42f, 64f);
+        Vector3 sink = GymShared.CalculateRendererBounds(GameObject.Find("Authored sink 2")).center;
+        Shoot("bathroom-sinks", sink + new Vector3(-3.75f, 1.54f, 0.5f),
+            sink + Vector3.up * 0.78f, 64f);
     }
 
     private static void Shoot(string name, Vector3 eye, Vector3 target, float fov)

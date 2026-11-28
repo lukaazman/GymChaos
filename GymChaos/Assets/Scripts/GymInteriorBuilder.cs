@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -86,16 +87,13 @@ public static class GymInteriorBuilder
 
         CreateBox("Rubber Floor", root.transform, center + Vector3.down * 0.12f, new Vector3(width, 0.24f, depth), floor, true);
         CreateBox("Ceiling", root.transform, center + Vector3.up * height, new Vector3(width, 0.24f, depth), ceiling, true);
-        CreateSouthWallWithBackRoomDoor(root.transform, center, width, depth, height, wall, accent);
+        CreateSouthWallWithBackRoomDoor(root.transform, center, width, depth, height, wall);
         CreateBox("West Wall", root.transform, center + new Vector3(-width * 0.5f, height * 0.5f, 0f), new Vector3(0.32f, height, depth), wall, true);
         CreateEastWallWithDoor(root.transform, center, width, depth, height, wall, trim, accent);
 
         CreateWindowWall(root.transform, center, width, depth, height, wall, trim, glass);
         const float visitorDoorWidth = 3.25f;
         float visitorDoorZ = GetReceptionDoorZ(center, depth, visitorDoorWidth);
-        CreateWallBand(
-            root.transform, center, width, depth, 1.15f, 0.24f, accent,
-            visitorDoorZ, visitorDoorWidth);
         CreateWallBand(
             root.transform, center, width, depth, 0.18f, 0.18f, trim,
             visitorDoorZ, visitorDoorWidth);
@@ -452,8 +450,7 @@ public static class GymInteriorBuilder
         float width,
         float depth,
         float height,
-        Material wall,
-        Material accent)
+        Material wall)
     {
         const float doorWidth = 2.8f;
         const float doorHeight = 3.6f;
@@ -486,16 +483,6 @@ public static class GymInteriorBuilder
             parent,
             new Vector3(center.x, center.y + doorHeight + (height - doorHeight) * 0.5f, wallZ),
             new Vector3(doorWidth, height - doorHeight, 0.32f), wall, true);
-        CreateBox(
-            "Locker Room Door Frame Left",
-            parent,
-            new Vector3(doorMinX, center.y + doorHeight * 0.5f, wallZ - 0.08f),
-            new Vector3(0.18f, doorHeight + 0.12f, 0.18f), accent, false);
-        CreateBox(
-            "Locker Room Door Frame Right",
-            parent,
-            new Vector3(doorMaxX, center.y + doorHeight * 0.5f, wallZ - 0.08f),
-            new Vector3(0.18f, doorHeight + 0.12f, 0.18f), accent, false);
     }
 
     private static float GetReceptionDoorZ(Vector3 center, float depth, float doorWidth)
@@ -800,8 +787,7 @@ public static class GymInteriorBuilder
         // Leave a generous aisle to the east wall so the desk, receptionist,
         // and roaming characters never spawn inside the wall or lockers.
         Vector3 deskPosition = center + new Vector3(width * 0.5f - 4.6f, 0.65f, depth * 0.5f - 1.8f);
-        CreateBox("Reception desk", parent, deskPosition, new Vector3(5.2f, 1.3f, 1.1f), trim, true);
-        CreateBox("Reception accent", parent, deskPosition + new Vector3(0f, 0.05f, -0.57f), new Vector3(3.4f, 0.56f, 0.08f), accent, false);
+        CreateReceptionDesk(parent, deskPosition, center, trim);
 
         // The main-gym bank uses the same current double-door, vented cabinet
         // design as the locker room instead of the older single-box variant.
@@ -820,8 +806,111 @@ public static class GymInteriorBuilder
         // by GymLooseItemSpawner from BodyBuilders/items. Do not create a
         // second handmade recovery set here.
         RemoveTemporaryReceptionProps(parent, deskPosition);
-        // GymRadio owns the only prop placed on the clear counter surface.
         CreateMeccaPosterWall(parent, center, width, depth, height, trim, wall);
+    }
+
+    private static void CreateReceptionDesk(Transform parent, Vector3 position, Vector3 roomCenter, Material trim)
+    {
+        GameObject desk = new GameObject("Reception desk");
+        desk.transform.SetParent(parent, true);
+        desk.transform.position = position;
+        desk.AddComponent<BoxCollider>().size = new Vector3(5.2f, 1.3f, 1.1f);
+
+        Material slate = GymMaterialLibrary.Lit("Reception slate laminate", new Color(0.145f, 0.165f, 0.176f), 0.04f, 0.33f);
+        Material worktop = GymMaterialLibrary.Lit("Reception graphite solid surface", new Color(0.058f, 0.065f, 0.071f), 0.02f, 0.28f);
+        Vector2[] outline =
+        {
+            new Vector2(-2.60f, 0.55f), new Vector2(-2.60f, -0.05f),
+            new Vector2(-2.47f, -0.28f), new Vector2(-2.19f, -0.44f),
+            new Vector2(-1.77f, -0.53f), new Vector2(-1.33f, -0.55f),
+            new Vector2(1.56f, -0.55f), new Vector2(2.01f, -0.51f),
+            new Vector2(2.40f, -0.35f), new Vector2(2.60f, -0.11f), new Vector2(2.60f, 0.55f)
+        };
+        CreateReceptionSlab(desk.transform, "Recessed plinth", outline, 0.95f, 0.83f, 0.43f, -0.65f, -0.51f, trim);
+        CreateReceptionSlab(desk.transform, "Radiused front", outline, 0.983f, 0.96f, -0.025f, -0.54f, 0.57f, slate);
+        CreateReceptionSlab(desk.transform, "Countertop edge", outline, 0.995f, 0.985f, 0.55f, 0.53f, 0.57f, trim);
+        CreateReceptionSlab(desk.transform, "Reception worktop", outline, 1f, 1f, 0.55f, 0.57f, 0.65f, worktop);
+
+        for (int side = -1; side <= 1; side += 2)
+        {
+            Vector3 support = position + new Vector3(side * 1.97f, -0.05f, 0.21f);
+            CreateBox("Staff cabinet", desk.transform, support, new Vector3(0.72f, 1.02f, 0.46f), slate, false);
+            CreateBox("Staff cabinet pull", desk.transform, support + new Vector3(0f, 0.29f, 0.241f),
+                new Vector3(0.18f, 0.028f, 0.025f), trim, false);
+        }
+        RuntimeGlbSceneLoader.Request("BodyBuilders/items/fitness_king_crest.glb", desk.transform,
+            position + new Vector3(0.23f, 0.035f, -0.541f), Quaternion.Euler(0f, 180f, 0f),
+            Vector3.one, "Fitness King crest", onLoaded: ApplyCrestInk);
+
+        Vector3 behind = Vector3.ProjectOnPlane(position - roomCenter, Vector3.up).normalized;
+        Vector3 monitorPosition = position + new Vector3(0.56f, 0.65f, 0.11f);
+        // Keep the equipment out of desk bounds used by the radio and navigation.
+        GymCheckoutMonitor.Place(parent, "Reception checkout monitor", monitorPosition, position + behind * 1.13f);
+    }
+
+    private static void ApplyCrestInk(GameObject crest)
+    {
+        if (crest == null || GymMaterialLibrary.UnlitShader == null) return;
+        foreach (MeshRenderer renderer in crest.GetComponentsInChildren<MeshRenderer>())
+        {
+            Material source = renderer.sharedMaterial;
+            if (source == null) continue;
+            // Keep the painted mark readable under the reception window's direct light.
+            renderer.sharedMaterial = new Material(GymMaterialLibrary.UnlitShader)
+            {
+                name = source.name,
+                color = source.color
+            };
+        }
+    }
+
+    private static void CreateReceptionSlab(Transform parent, string name, Vector2[] outline,
+        float widthScale, float depthScale, float back, float bottom, float top, Material material)
+    {
+        int count = outline.Length;
+        var vertices = new List<Vector3>(count * 6);
+        var triangles = new List<int>(count * 12);
+        for (int i = 0; i < count; i++)
+        {
+            Vector2 p = outline[i];
+            float z = p.y > 0f ? back : p.y * depthScale;
+            vertices.Add(new Vector3(p.x * widthScale, top, z));
+            vertices.Add(new Vector3(p.x * widthScale, bottom, z));
+        }
+        for (int i = 1; i < count - 1; i++)
+        {
+            triangles.Add(0);
+            triangles.Add((i + 1) * 2);
+            triangles.Add(i * 2);
+            triangles.Add(1);
+            triangles.Add(i * 2 + 1);
+            triangles.Add((i + 1) * 2 + 1);
+        }
+        for (int i = 0; i < count; i++)
+        {
+            int a = i * 2;
+            int b = (i + 1) % count * 2;
+            int side = vertices.Count;
+            vertices.Add(vertices[a + 1]);
+            vertices.Add(vertices[a]);
+            vertices.Add(vertices[b]);
+            vertices.Add(vertices[b + 1]);
+            triangles.Add(side);
+            triangles.Add(side + 1);
+            triangles.Add(side + 2);
+            triangles.Add(side);
+            triangles.Add(side + 2);
+            triangles.Add(side + 3);
+        }
+
+        Mesh mesh = new Mesh { name = name };
+        mesh.SetVertices(vertices);
+        mesh.SetTriangles(triangles, 0);
+        mesh.RecalculateNormals();
+        GameObject part = new GameObject(name);
+        part.transform.SetParent(parent, false);
+        part.AddComponent<MeshFilter>().sharedMesh = mesh;
+        part.AddComponent<MeshRenderer>().sharedMaterial = material;
     }
 
     private static void RemoveTemporaryReceptionProps(

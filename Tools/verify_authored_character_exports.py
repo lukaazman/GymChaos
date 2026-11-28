@@ -33,9 +33,13 @@ EXPORTS = {
             f"{name}.fbx",
             DRIVER_CLIPS if name in DRIVERS else MEMBER_CLIPS,
         )
-        for name in ("arnold_authored", "cbum_authored", "goku_authored",
+        for name in ("arnold_authored", "cbum_authored",
                      "jaycutler_authored", "ronnie_authored", "zyzz_authored")
     },
+    "goku_authored": (
+        PROJECT / "GymChaos/Assets/Resources/Characters/Enemies/goku_authored.fbx",
+        MEMBER_CLIPS + ("nimbus_stance",),
+    ),
     # Davie also sits on the Chaos race bus roof.
     "davie_authored": (
         PROJECT / "GymChaos/Assets/Resources/Characters/Enemies/davie_authored.fbx",
