@@ -21,7 +21,7 @@ public static class GymChaosPlayerScriptCheck
             {
                 scenes = new[] { "Assets/Scenes/SampleScene.unity" },
                 locationPathName = "Temp/PlayerScriptCheck/GymChaos.exe",
-                target = BuildTarget.StandaloneWindows64,
+                target = EditorUserBuildSettings.activeBuildTarget,
                 options = BuildOptions.BuildScriptsOnly
             };
             BuildReport report = BuildPipeline.BuildPlayer(options);

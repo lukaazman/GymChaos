@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Classifies a failed game-ci unity-builder step from the Unity log it wrote.
+# Classifies a failed game-ci unity-builder step from a Unity log or from the
+# suite report (GYMCHAOS_SUITE_REPORT; in CI the Unity log only reaches the step
+# output, so the workflow passes the report).
 # Appends to the file named by $2 (default: $GITHUB_OUTPUT):
 #   cause=verdict   a verifier verdict (GYMCHAOS_*_FAIL*)       infra=false
 #   cause=compile   a C# compile error (error CS....)           infra=false
 #   cause=license   Unity reports no valid license / activation  infra=true
-#   cause=crash     Unity crashed, or wrote no log at all        infra=true
+#   cause=crash     Unity crashed, wrote no log, or the suite    infra=true
+#                   started but never reported its verdict
 #   cause=unknown   none of the above                            infra=false
 # Only infra=true is retried; an unknown failure fails the job so it gets read.
 # Writes a short summary (markers, errors, exceptions, license and crash lines,
@@ -30,6 +33,8 @@ elif has 'error CS[0-9]+'; then
 elif has "$license"; then
   cause=license
 elif has "$crash"; then
+  cause=crash
+elif has 'GYMCHAOS_SUITE_START' && ! has 'GYMCHAOS_SUITE_(OK|FAIL)'; then
   cause=crash
 else
   cause=unknown

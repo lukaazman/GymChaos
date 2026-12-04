@@ -1,6 +1,7 @@
 #if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using UnityEditor;
 using UnityEngine;
@@ -22,7 +23,10 @@ using UnityEngine;
 /// all PlayerPrefs are cleared first, like a fresh process.
 ///
 /// Logs GYMCHAOS_SUITE_RESULT per verifier, then GYMCHAOS_SUITE_OK passed=n or
-/// GYMCHAOS_SUITE_FAIL failed=a,b and exits non-zero.
+/// GYMCHAOS_SUITE_FAIL failed=a,b and exits non-zero. GYMCHAOS_SUITE_REPORT
+/// names a file that also gets those lines plus every GYMCHAOS_*FAIL* line and
+/// exception: in CI the Unity log goes to the step output only, so the failure
+/// classifier reads this file.
 /// </summary>
 [InitializeOnLoad]
 public static class GymChaosVerifierSuite
@@ -38,6 +42,8 @@ public static class GymChaosVerifierSuite
 
     static GymChaosVerifierSuite()
     {
+        Application.logMessageReceived -= Capture;
+        Application.logMessageReceived += Capture;
         string phase = SessionState.GetString(PhaseKey, string.Empty);
         if (phase == Reloading)
         {
@@ -171,6 +177,26 @@ public static class GymChaosVerifierSuite
             Debug.LogError($"GYMCHAOS_SUITE_FAIL failed={string.Join(",", failed)} passed={queue.Length - failed.Count}");
         }
         EditorApplication.Exit(failed.Count == 0 ? 0 : 1);
+    }
+
+    private static void Capture(string message, string stackTrace, LogType type)
+    {
+        bool verdict = message.StartsWith("GYMCHAOS_", StringComparison.Ordinal) &&
+            (message.StartsWith("GYMCHAOS_SUITE_", StringComparison.Ordinal) || message.Contains("FAIL")) &&
+            !message.Contains("ROAM_ROUTE_FAILED");
+        if (!verdict && type != LogType.Exception) return;
+        string path = Setting("GYMCHAOS_SUITE_REPORT");
+        if (path.Length == 0) return;
+        int newline = message.IndexOf('\n');
+        try
+        {
+            File.AppendAllText(path, (newline < 0 ? message : message.Substring(0, newline)) + "\n");
+        }
+        catch (Exception)
+        {
+            // An unwritable report must not log from inside the log callback (it would recurse);
+            // the classifier then sees no report and retries the shard once.
+        }
     }
 
     private static string Setting(string name)

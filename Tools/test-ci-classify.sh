@@ -26,6 +26,8 @@ check crash crash true 'Received signal SIGSEGV\nCrash!!!\n'
 check nolog crash true ''
 check unknown unknown false 'Loaded scene\nExiting batchmode with code 1\n'
 check roam-only unknown false 'GYMCHAOS_ROAM_ROUTE_FAILED diag\n'
+check suite-died crash true 'GYMCHAOS_SUITE_START Police 1/2\nGYMCHAOS_SUITE_RESULT Police exit=0 seconds=20\nGYMCHAOS_SUITE_START Visitor 2/2\n'
+check suite-verdict verdict false 'GYMCHAOS_SUITE_RESULT Police exit=1 seconds=20\nGYMCHAOS_SUITE_FAIL failed=Police passed=0\n'
 
 # The artifact summary must not carry e-mail addresses.
 printf 'GYMCHAOS_X_FAILED user someone@example.com\n' > "$work/mail.log"

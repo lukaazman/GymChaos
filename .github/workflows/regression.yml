@@ -65,13 +65,13 @@ jobs:
           buildMethod: GymChaosVerifierSuite.Run
           manualExit: true
           versioning: None
-          customParameters: -nographics -logFile /github/workspace/unity-ci.log -GYMCHAOS_SUITE ${{ matrix.suite }} -GYMCHAOS_SUITE_RESET_PREFS 1
+          customParameters: -nographics -GYMCHAOS_SUITE_REPORT /github/workspace/suite-report.log -GYMCHAOS_SUITE ${{ matrix.suite }} -GYMCHAOS_SUITE_RESET_PREFS 1
 
       - name: Classify failure
         id: classify
         if: steps.run.outcome == 'failure'
         shell: bash
-        run: bash Tools/ci-classify-unity-failure.sh unity-ci.log "$GITHUB_OUTPUT" unity-ci-summary.log
+        run: bash Tools/ci-classify-unity-failure.sh suite-report.log "$GITHUB_OUTPUT" unity-ci-summary.log
 
       - name: Upload failure summary
         if: steps.run.outcome == 'failure'
