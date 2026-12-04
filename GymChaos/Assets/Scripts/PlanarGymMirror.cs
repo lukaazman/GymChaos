@@ -131,7 +131,9 @@ public sealed class PlanarGymMirror : MonoBehaviour
         reflectionCamera.clearFlags = sourceCamera.clearFlags;
         reflectionCamera.backgroundColor = sourceCamera.backgroundColor;
         reflectionCamera.allowHDR = false;
-        reflectionCamera.allowMSAA = false;
+        // A reflection view: URP keeps it at its own target size (no RENDER SCALE pass).
+        reflectionCamera.cameraType = CameraType.Reflection;
+        reflectionCamera.allowMSAA = reflectionTexture.antiAliasing > 1;
         // A reflection is a small secondary view: skip its own shadow-map
         // pass, post stack and depth/colour copies. The main camera keeps all.
         UnityEngine.Rendering.Universal.UniversalAdditionalCameraData reflectionData =
@@ -175,9 +177,12 @@ public sealed class PlanarGymMirror : MonoBehaviour
     private void CreateReflectionTexture()
     {
         Vector2Int size = TargetSize();
+        // MSAA only with the MSAA 4X option (PC): that is the one setting whose budget pays for it.
+        int samples = GraphicsSettings.currentRenderPipeline is UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset urp ? urp.msaaSampleCount : 1;
         if (reflectionTexture != null)
         {
-            if (reflectionTexture.width == size.x && reflectionTexture.height == size.y) return;
+            if (reflectionTexture.width == size.x && reflectionTexture.height == size.y
+                && reflectionTexture.antiAliasing == samples) return;
             if (reflectionCamera != null) reflectionCamera.targetTexture = null;
             reflectionTexture.Release();
             Destroy(reflectionTexture);
@@ -185,14 +190,16 @@ public sealed class PlanarGymMirror : MonoBehaviour
         reflectionTexture = new RenderTexture(size.x, size.y, 16, RenderTextureFormat.Default)
         {
             name = "Gym Planar Reflection",
-            antiAliasing = 1,
+            antiAliasing = samples,
             useMipMap = false,
             autoGenerateMips = false,
             hideFlags = HideFlags.DontSave
         };
         reflectionTexture.Create();
         mirrorMaterial.SetTexture(ReflectionTextureId, reflectionTexture);
-        if (reflectionCamera != null) reflectionCamera.targetTexture = reflectionTexture;
+        if (reflectionCamera == null) return;
+        reflectionCamera.targetTexture = reflectionTexture;
+        reflectionCamera.allowMSAA = samples > 1;
     }
 
     private void LateUpdate()

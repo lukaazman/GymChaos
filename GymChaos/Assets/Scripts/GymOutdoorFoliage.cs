@@ -1637,7 +1637,9 @@ public static class GymOutdoorFoliage
         if (TintedPlantMaterials.TryGetValue((source, bucket), out Material tinted) && tinted != null)
             return tinted;
         tinted = new Material(source) { name = source.name + " tint " + bucket };
+        tint *= source.name.Contains("bark") ? GymPalette.BarkTint : GymPalette.LeafTint;
         tinted.SetColor(BaseColorId, tint);
+        GymMaterialLibrary.MakeMatte(tinted);
         TintedPlantMaterials[(source, bucket)] = tinted;
         return tinted;
     }
