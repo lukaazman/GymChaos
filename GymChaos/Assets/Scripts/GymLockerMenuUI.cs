@@ -352,7 +352,7 @@ public sealed class GymLockerMenuUI : MonoBehaviour
     private static string RequirementFor(string key, bool members) =>
         !members ? RequirementForVehicle(key) : key switch
         {
-            "policeman" => "DEFEAT THE OFFICER AFTER RONNIE",
+            "policeman" => "DEFEAT THE OFFICER AFTER " + GymVisualStyle.ParodyName(BodybuilderIdentity.Ronnie).ToUpperInvariant(),
             "larry" => "CALL LARRY AT RECEPTION",
             _ => "TALK TO UNLOCK"
         };

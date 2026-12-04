@@ -151,8 +151,8 @@ public static class GymChaosRacePickupVerifier
         while (director.CurrentPhase != GymRaceDirector.Phase.Racing) yield return null;
         Require(pickups.Running, "pickups are not live after GO");
         GymRaceRacer me = Find(director, "You");
-        GymRaceRacer zyzz = Find(director, "Zyzz");
-        GymRaceRacer arnold = Find(director, "Arnold");
+        GymRaceRacer zyzz = Find(director, "Zizzle");
+        GymRaceRacer arnold = Find(director, "Arnulf Schnitzel");
         Require(me != null && zyzz != null && arnold != null, "a named racer is missing");
 
         // ------------------------------------------- a kart collects, the tub returns

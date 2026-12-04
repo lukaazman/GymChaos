@@ -23,7 +23,9 @@ public static class GymVersionedLooks
 
     private static readonly string[] MemberLabels =
     {
-        "ARNOLD", "CBUM", "ZYZZ", "RONNIE", "JAY CUTLER", "GOKU", "DAVIE", "POLICEMAN",
+        Parody(BodybuilderIdentity.Arnold), Parody(BodybuilderIdentity.Cbum), Parody(BodybuilderIdentity.Zyzz),
+        Parody(BodybuilderIdentity.Ronnie), Parody(BodybuilderIdentity.JayCutler), Parody(BodybuilderIdentity.Goku),
+        "DAVIE", "POLICEMAN",
         "MARK", "MANWITHSUIT", "HANK", "LARRY"
     };
 
@@ -33,8 +35,11 @@ public static class GymVersionedLooks
 
     private static readonly string[] VehicleLabels =
     {
-        "DAVIE BUS", "POLICE CAR", "ARNOLD", "CBUM", "JAY CUTLER", "ZYZZ", "GOKU CLOUD"
+        "DAVIE BUS", "POLICE CAR", Parody(BodybuilderIdentity.Arnold), Parody(BodybuilderIdentity.Cbum),
+        Parody(BodybuilderIdentity.JayCutler), Parody(BodybuilderIdentity.Zyzz), "PUFF CLOUD"
     };
+
+    private static string Parody(BodybuilderIdentity identity) => GymVisualStyle.ParodyName(identity).ToUpperInvariant();
 
     private static readonly string[] VehicleRequirements =
     {

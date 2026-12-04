@@ -12,7 +12,7 @@ param(
         'GymChaosVehicleRemakeVerifier', 'GymChaosVehicleCabinVerifier', 'GymChaosFixerVerifier',
         'GymChaosParkDealerVerifier', 'GymChaosHomelessVerifier', 'GymChaosDeathMarkerVerifier',
         'GymChaosEnemyHittableVerifier', 'GymChaosEyeBarVerifier', 'GymChaosDropdownVerifier',
-        'GymChaosPlayerScriptCheck'),
+        'GymChaosPlayerScriptCheck', 'GymChaosParodyNamesVerifier'),
     [string]$Prefix = 'regression',
     # Parallel Unity processes. Lane 1 is the repository project; lanes 2..N
     # are mirror projects under .lanes/ (Assets and Packages are junctions,

@@ -2378,13 +2378,8 @@ public sealed class BodybuilderEnemyVisual : MonoBehaviour
         Transform visualRoot, SkinnedMeshRenderer bodyRenderer,
         BodybuilderIdentity identity, float heightOffset)
     {
-        string displayName = GymVisualStyle.DisplayName(identity, identity == BodybuilderIdentity.Cbum
-            ? "CBum"
-            : identity == BodybuilderIdentity.Manwithsuit1
-                ? "manwithsuit1"
-                : identity == BodybuilderIdentity.JayCutler
-                    ? "Jay Cutler"
-                : identity.ToString());
+        string displayName = GymVisualStyle.DisplayName(identity,
+            identity == BodybuilderIdentity.Manwithsuit1 ? "manwithsuit1" : identity.ToString());
         ScreenSpaceCharacterLabel label = visualRoot.gameObject.AddComponent<ScreenSpaceCharacterLabel>();
         label.Configure(bodyRenderer, displayName, heightOffset);
     }

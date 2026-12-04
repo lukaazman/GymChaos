@@ -24,11 +24,11 @@ public static class GymChaosVisualStyleVerifier
     private static readonly Dictionary<BodybuilderIdentity, string> ExpectedNames =
         new Dictionary<BodybuilderIdentity, string>
         {
-            { BodybuilderIdentity.Arnold, "Arnold Schnitzel" },
+            { BodybuilderIdentity.Arnold, "Arnulf Schnitzel" },
             { BodybuilderIdentity.Cbum, "CBun" },
             { BodybuilderIdentity.Zyzz, "Zizzle" },
-            { BodybuilderIdentity.Ronnie, "Big Ron" },
-            { BodybuilderIdentity.JayCutler, "Jay Butler" },
+            { BodybuilderIdentity.Ronnie, "Donnie Goldman" },
+            { BodybuilderIdentity.JayCutler, "Ray Butler" },
             { BodybuilderIdentity.Goku, "Gokoo" },
             { BodybuilderIdentity.Davie, "Davie" },
             { BodybuilderIdentity.Policeman, "Officer Pudding" },

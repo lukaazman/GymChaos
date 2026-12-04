@@ -657,9 +657,9 @@ public sealed class GymDialogueDirector : MonoBehaviour
                         ? "You got a lot of noise in your sets and not enough work. Change that."
                         : positiveRep
                             ? "People say you have been helping. Good. Now bring that work ethic to your own set."
-                            : "Yeah buddy! You warmed up? Come on over, we have some work to do!",
+                            : "Yeah baby! You warmed up? Come on over, we have some work to do!",
                     "I will earn the next rep.",
-                    "Light weight, baby! Get yourself set. I am right here with you for this rep.",
+                    "Light weight, buddy! Get yourself set. I am right here with you for this rep.",
                     4,
                     "I need a spot.",
                     "You got it, buddy. Tell me how many you are going for, and when you want a hand.",
@@ -789,12 +789,6 @@ public sealed class GymDialogueDirector : MonoBehaviour
         switch (fighter.Identity)
         {
             case BodybuilderIdentity.Manwithsuit1: return "Reception";
-            case BodybuilderIdentity.Cbum: return "Cbum";
-            case BodybuilderIdentity.Ronnie: return "Ronnie Coleman";
-            case BodybuilderIdentity.JayCutler: return "Jay Cutler";
-            case BodybuilderIdentity.Arnold: return "Arnold";
-            case BodybuilderIdentity.Zyzz: return "Zyzz";
-            case BodybuilderIdentity.Goku: return "Goku";
             case BodybuilderIdentity.Mark: return "Mark";
             case BodybuilderIdentity.Davie: return "Davie";
             default: return fighter.Identity.ToString();
