@@ -68,6 +68,7 @@ public static class GymChaosParodyNamesVerifier
             {
                 ScanLiterals(hits, file);
             }
+            CheckFits(hits);
             foreach (string hit in hits) Debug.LogError("GYMCHAOS_PARODY_NAMES_HIT " + hit);
             if (hits.Count > 0) throw new InvalidOperationException(hits.Count + " real names in user-facing text");
             Debug.Log($"GYMCHAOS_PARODY_NAMES_OK protected={Protected.Length}");
@@ -79,6 +80,33 @@ public static class GymChaosParodyNamesVerifier
             return;
         }
         GymChaosVerifierExit.Quit(0);
+    }
+
+    // Name slots: the race standings row (30 px in 220) and the appearance menu name (22 px in one cell).
+    private static void CheckFits(List<string> hits)
+    {
+        Font body = PersonaMenuStyle.LoadButtonFont(PersonaMenuStyle.BuiltinFont);
+        foreach (BodybuilderIdentity identity in Protected)
+        {
+            Fit(hits, "race standings", GymVisualStyle.ParodyName(identity).ToUpperInvariant(), body, 30, 220f);
+        }
+        for (int i = 0; i < GymVersionedLooks.MemberKeys.Length; i++)
+        {
+            Fit(hits, "menu name", GymVersionedLooks.MemberLabel(i), body, 22, GymLockerMenuUI.NameCellWidth(true));
+        }
+        for (int i = 0; i < GymVersionedLooks.VehicleKeys.Length; i++)
+        {
+            Fit(hits, "menu name", GymVersionedLooks.VehicleLabel(i), body, 22, GymLockerMenuUI.NameCellWidth(false));
+        }
+    }
+
+    private static void Fit(List<string> hits, string where, string text, Font font, int size, float width)
+    {
+        font.RequestCharactersInTexture(text, size);
+        float pixels = 0f;
+        foreach (char c in text) if (font.GetCharacterInfo(c, out CharacterInfo info, size)) pixels += info.advance;
+        Debug.Log($"GYMCHAOS_PARODY_NAMES_WIDTH {where} '{text}' {pixels:F0}/{width:F0}");
+        if (pixels <= 0f || pixels > width) hits.Add($"{where} does not fit ({pixels:F0} of {width:F0} px): {text}");
     }
 
     private static void Check(List<string> hits, string where, string text)
