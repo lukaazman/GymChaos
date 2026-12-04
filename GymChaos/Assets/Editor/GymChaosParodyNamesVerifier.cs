@@ -27,8 +27,11 @@ public static class GymChaosParodyNamesVerifier
     private static readonly string[] InternalContexts =
     {
         "Debug.Log", "GymLog.", "throw new", "new GameObject(", "AudioClip.Create(", "Shader.Find(",
-        "Resources.Load", ".name", " name =", "GYMCHAOS_"
+        "Resources.Load", "GYMCHAOS_"
     };
+
+    // Object names, set or matched. A plain `name` variable stays user-facing.
+    private static readonly Regex ObjectName = new Regex(@"\.name\s*(=|\.(IndexOf|Contains|StartsWith|Equals))|^\s*name\s*=");
 
     // Exact internal strings outside those statements (roam debug label, loaded GLB object names).
     private static readonly HashSet<string> InternalLiterals = new HashSet<string>
@@ -128,12 +131,12 @@ public static class GymChaosParodyNamesVerifier
             string literal = match.Value;
             if (!Deny.IsMatch(literal) || InternalLiterals.Contains(literal)) continue;
             string body = literal.TrimStart('$', '@').Trim('"');
-            if (Key.IsMatch(body) || body.Contains("/") || FileName.IsMatch(body)) continue;
+            if (Key.IsMatch(body) || (body.Contains("/") && !body.Contains(" ")) || FileName.IsMatch(body)) continue;
             int start = code.LastIndexOfAny(new[] { ';', '{', '}' }, match.Index) + 1;
             string statement = source.Substring(start, match.Index - start + literal.Length);
             int lineStart = source.LastIndexOf('\n', match.Index) + 1;
             if (source.Substring(lineStart, match.Index - lineStart).TrimStart().StartsWith("//")) continue;
-            if (Array.Exists(InternalContexts, statement.Contains)) continue;
+            if (Array.Exists(InternalContexts, statement.Contains) || ObjectName.IsMatch(statement)) continue;
             int line = 1;
             for (int i = 0; i < match.Index; i++) if (source[i] == '\n') line++;
             hits.Add($"{shortName}:{line} {literal}");
