@@ -16,8 +16,9 @@ using UnityEngine;
 /// GymChaosPoliceVerifier.Run, "GymChaosClassSessionVerifier.RunClasses" names
 /// a method. Each verifier ends through GymChaosVerifierExit, which hands the
 /// result back here. Between verifiers the Editor leaves play mode, erases the
-/// finished verifier's SessionState keys and reloads the script domain, so no
-/// tick or play-mode handler of one verifier survives into the next. Every
+/// finished verifier's SessionState keys and, when the verifier quit mid-play,
+/// reloads the script domain, so no tick or play-mode handler of one verifier
+/// survives into the next. Every
 /// verifier starts from a neutral progression save. With
 /// GYMCHAOS_SUITE_RESET_PREFS=1 (CI, regression lanes that back up PlayerPrefs)
 /// all PlayerPrefs are cleared first, like a fresh process.
@@ -36,6 +37,7 @@ public static class GymChaosVerifierSuite
     private const string PhaseKey = "GymChaos.Suite.Phase";
     private const string ResultsKey = "GymChaos.Suite.Results";
     private const string StartedKey = "GymChaos.Suite.StartedAt";
+    private const string ReloadKey = "GymChaos.Suite.ReloadNeeded";
     private const string Running = "running";
     private const string Stopping = "stopping";
     private const string Reloading = "reloading";
@@ -89,6 +91,9 @@ public static class GymChaosVerifierSuite
         EraseVerifierKeys(entry);
         SessionState.SetInt(IndexKey, index + 1);
         SessionState.SetString(PhaseKey, Stopping);
+        // A verifier that quits mid-play leaves its tick and play-mode handler hooked; one that
+        // ends in edit mode has already unhooked them. Only the first needs a fresh domain.
+        SessionState.SetBool(ReloadKey, EditorApplication.isPlaying);
         if (EditorApplication.isPlaying)
         {
             EditorApplication.isPlaying = false;
@@ -109,6 +114,13 @@ public static class GymChaosVerifierSuite
             return;
         }
         EditorApplication.update -= ReloadWhenStopped;
+        // Every domain reload risks a native Unity crash on Linux CI (heap corruption in
+        // MonoManager ReloadAssembly), so reload only when a hook may be left behind.
+        if (!SessionState.GetBool(ReloadKey, false))
+        {
+            EditorApplication.delayCall += StartCurrent;
+            return;
+        }
         SessionState.SetString(PhaseKey, Reloading);
         // A fresh domain drops every static hook the finished verifier left behind.
         EditorUtility.RequestScriptReload();
@@ -167,6 +179,7 @@ public static class GymChaosVerifierSuite
         }
         SessionState.EraseInt(IndexKey);
         SessionState.EraseFloat(StartedKey);
+        SessionState.EraseBool(ReloadKey);
         GymChaosVerifierSave.Restore();
         if (failed.Count == 0)
         {

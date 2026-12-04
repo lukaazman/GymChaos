@@ -19,20 +19,28 @@ jobs:
   verify:
     name: ${{ matrix.shard }}
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       # Each shard runs its verifiers in one Unity process
       # (GymChaosVerifierSuite): one license activation per shard instead of
-      # one per verifier. Shards are balanced by local verifier seconds.
+      # one per verifier. Shards are balanced by local verifier seconds (about
+      # 3 min each). Six, not three: Unity on Linux can crash in a domain
+      # reload, and fewer verifiers per process means fewer reloads.
       matrix:
         include:
           - shard: shard-1
-            suite: Fixer,LockerVisit,Visitor,PlayMode,DeadliftPath,Overhaul,SeatFit,MembersCount,GymChaosEditModeTestRunner.Run
+            suite: Fixer,MembersCount,VersionedLooks,GymChaosEditModeTestRunner.Run
           - shard: shard-2
-            suite: EnemyHittable,VehicleCabin,DoorwayPriority,ProteinStore,DeathMarker,ParkDealer,VisitorUnstick,VisualStyle,PlayerCustomize,VersionedLooks
+            suite: EnemyHittable,LockerVisit,DavieBus,PlayerCustomize,GymChaosPlayerScriptCheck.Run
           - shard: shard-3
-            suite: VehicleDeparture,VehicleTraffic,Homeless,EnemyBehavior,Dropdown,VisualRebuild,Police,EyeBar,VehicleRemake,AppearanceMenu,OutdoorPerimeter,DavieBus,GymChaosPlayerScriptCheck.Run
+            suite: VehicleCabin,VehicleDeparture,Visitor,OutdoorPerimeter
+          - shard: shard-4
+            suite: DoorwayPriority,VehicleTraffic,Homeless,PlayMode
+          - shard: shard-5
+            suite: ProteinStore,EnemyBehavior,DeathMarker,DeadliftPath,Dropdown,ParkDealer,VisualRebuild
+          - shard: shard-6
+            suite: Overhaul,Police,VisitorUnstick,EyeBar,SeatFit,VisualStyle,VehicleRemake,AppearanceMenu
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -51,8 +59,11 @@ jobs:
       # A verifier, compile or unknown failure fails the job at once. Only a
       # license or crash failure is retried, once: see
       # Tools/ci-classify-unity-failure.sh.
+      # A Unity crash can leave the editor hanging instead of exiting; the
+      # step timeout turns that into a failure the classifier sees as a crash.
       - name: Run ${{ matrix.shard }}
         id: run
+        timeout-minutes: 25
         continue-on-error: true
         uses: game-ci/unity-builder@v4
         env:
@@ -81,6 +92,11 @@ jobs:
           path: unity-ci-summary.log
           retention-days: 7
 
+      - name: Stop a hung Unity container
+        if: steps.run.outcome == 'failure'
+        shell: bash
+        run: docker ps -q | xargs -r docker kill
+
       # A license server refusal is often transient; give it a minute.
       - name: Wait before license retry
         if: steps.classify.outputs.cause == 'license'
@@ -90,6 +106,7 @@ jobs:
       - name: Retry ${{ matrix.shard }} after infrastructure failure
         id: retry
         if: steps.classify.outputs.infra == 'true'
+        timeout-minutes: 25
         continue-on-error: true
         uses: game-ci/unity-builder@v4
         env:
