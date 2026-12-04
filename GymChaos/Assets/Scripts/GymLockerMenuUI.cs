@@ -20,6 +20,14 @@ public sealed class GymLockerMenuUI : MonoBehaviour
     private const float PanelWidth = 860f;
     private const float PanelHeight = 840f;
     private const float Padding = 34f;
+    private const float PairGap = 8f;
+
+    /// <summary>Width of one member or vehicle cell, which its name must fit.</summary>
+    internal static float NameCellWidth(bool members)
+    {
+        int perRow = members ? 4 : 2;
+        return (PanelWidth - Padding * 2f - (perRow - 1) * PairGap) / perRow;
+    }
     private const float TileSize = 120f;
     private const float TileGap = 14f;
     // Section label row to its tiles. A hovered tile grows and tilts
@@ -275,8 +283,8 @@ public sealed class GymLockerMenuUI : MonoBehaviour
         slopButtons = new Button[keys.Length];
         // Members: four per row, portrait pairs. Vehicles: two per row, wide pairs.
         int perRow = members ? 4 : 2;
-        float pairGap = 8f;
-        float cellWidth = (PanelWidth - Padding * 2f - (perRow - 1) * pairGap) / perRow;
+        const float pairGap = PairGap;
+        float cellWidth = NameCellWidth(members);
         Vector2 tile = members
             ? new Vector2((cellWidth - pairGap) * 0.5f, (cellWidth - pairGap) * 0.5f * 1.25f)
             : new Vector2((cellWidth - pairGap) * 0.5f, (cellWidth - pairGap) * 0.5f * 0.667f);
@@ -352,7 +360,7 @@ public sealed class GymLockerMenuUI : MonoBehaviour
     private static string RequirementFor(string key, bool members) =>
         !members ? RequirementForVehicle(key) : key switch
         {
-            "policeman" => "DEFEAT THE OFFICER AFTER RONNIE",
+            "policeman" => "DEFEAT THE OFFICER AFTER " + GymVisualStyle.ParodyName(BodybuilderIdentity.Ronnie).ToUpperInvariant(),
             "larry" => "CALL LARRY AT RECEPTION",
             _ => "TALK TO UNLOCK"
         };
