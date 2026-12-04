@@ -29,17 +29,17 @@ jobs:
       # reload, and fewer verifiers per process means fewer reloads.
       matrix:
         include:
-          - shard: shard-1
+          - shard: Fixer, members, EditMode tests
             suite: Fixer,MembersCount,VersionedLooks,GymChaosEditModeTestRunner.Run
-          - shard: shard-2
+          - shard: Hits, locker, bus, customize, player build
             suite: EnemyHittable,LockerVisit,DavieBus,PlayerCustomize,GymChaosPlayerScriptCheck.Run
-          - shard: shard-3
+          - shard: Car cabins, departures, visitors, perimeter
             suite: VehicleCabin,VehicleDeparture,Visitor,OutdoorPerimeter
-          - shard: shard-4
+          - shard: Doorway, traffic, homeless, play mode
             suite: DoorwayPriority,VehicleTraffic,Homeless,PlayMode
-          - shard: shard-5
+          - shard: Store, enemy AI, death, deadlift, menus, dealer
             suite: ProteinStore,EnemyBehavior,DeathMarker,DeadliftPath,Dropdown,ParkDealer,VisualRebuild
-          - shard: shard-6
+          - shard: Police, unstick, eye bars, seats, looks
             suite: Overhaul,Police,VisitorUnstick,EyeBar,SeatFit,VisualStyle,VehicleRemake,AppearanceMenu
     steps:
       - name: Checkout
