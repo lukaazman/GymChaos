@@ -109,7 +109,7 @@ public static class GymChaosLevelUpUiVerifier
 
         if (Application.isBatchMode)
         {
-            EditorApplication.Exit(exitCode);
+            GymChaosVerifierExit.Quit(exitCode);
         }
     }
 

@@ -100,7 +100,7 @@ public static class GymChaosVehicleDetourVerifier
             EditorApplication.update -= Tick;
             EditorApplication.playModeStateChanged -= PlayModeChanged;
             SessionState.EraseBool(RequestedKey);
-            if (Application.isBatchMode) EditorApplication.Exit(1);
+            if (Application.isBatchMode) GymChaosVerifierExit.Quit(1);
         }
     }
 

@@ -70,7 +70,7 @@ public static class GymChaosWheelSpinVerifier
         EditorApplication.update -= Tick;
         EditorApplication.playModeStateChanged -= PlayModeChanged;
         if (Application.isBatchMode && SessionState.GetBool(RequestedKey, false))
-            EditorApplication.Exit(1);
+            GymChaosVerifierExit.Quit(1);
     }
 
     private static void Tick()
@@ -332,7 +332,7 @@ public static class GymChaosWheelSpinVerifier
         EditorApplication.update -= Tick;
         if (Application.isBatchMode)
         {
-            EditorApplication.Exit(code);
+            GymChaosVerifierExit.Quit(code);
         }
         else
         {

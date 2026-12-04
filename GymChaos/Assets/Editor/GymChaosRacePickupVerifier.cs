@@ -58,7 +58,7 @@ public static class GymChaosRacePickupVerifier
         EditorApplication.update -= Tick;
         GymChaosVerifierClock.EndFixedStep();
         GymChaosVerifierSave.Restore();
-        if (Application.isBatchMode && SessionState.GetBool(RequestedKey, false)) EditorApplication.Exit(1);
+        if (Application.isBatchMode && SessionState.GetBool(RequestedKey, false)) GymChaosVerifierExit.Quit(1);
     }
 
     private sealed class VerificationFailure : System.Exception
@@ -368,7 +368,7 @@ public static class GymChaosRacePickupVerifier
         if (Application.isBatchMode)
         {
             GymChaosVerifierExit.Record(code);
-            EditorApplication.Exit(code);
+            GymChaosVerifierExit.Quit(code);
         }
         else
         {

@@ -85,7 +85,7 @@ public static class GymChaosVehicleTrafficVerifier
         EditorApplication.update -= Tick;
         EditorApplication.playModeStateChanged -= PlayModeChanged;
         if (Application.isBatchMode && SessionState.GetBool(RequestedKey, false))
-            EditorApplication.Exit(1);
+            GymChaosVerifierExit.Quit(1);
     }
 
     private static void Tick()
@@ -113,7 +113,7 @@ public static class GymChaosVehicleTrafficVerifier
         {
             Debug.LogException(exception);
             SessionState.EraseBool(RequestedKey);
-            EditorApplication.Exit(1);
+            GymChaosVerifierExit.Quit(1);
         }
     }
 
@@ -281,7 +281,7 @@ public static class GymChaosVehicleTrafficVerifier
             pedestrianFighter = null;
             pedestrianAgent = null;
             SessionState.EraseBool(RequestedKey);
-            EditorApplication.Exit(0);
+            GymChaosVerifierExit.Quit(0);
         }
         else if (Now - phaseStarted > 55d)
             throw new InvalidOperationException(

@@ -115,7 +115,7 @@ public static class GymChaosLockerVisitVerifier
             SessionState.EraseBool(RequestedKey);
             if (Application.isBatchMode)
             {
-                EditorApplication.Exit(completed && !verificationFailed ? 0 : 1);
+                GymChaosVerifierExit.Quit(completed && !verificationFailed ? 0 : 1);
             }
         }
     }

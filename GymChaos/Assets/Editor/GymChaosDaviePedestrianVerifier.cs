@@ -91,7 +91,7 @@ public static class GymChaosDaviePedestrianVerifier
         bool wasRequested = SessionState.GetBool(RequestedKey, false);
         SessionState.EraseBool(RequestedKey);
         if (Application.isBatchMode && wasRequested)
-            EditorApplication.Exit(finished ? 0 : 1);
+            GymChaosVerifierExit.Quit(finished ? 0 : 1);
     }
 
     private static void Tick()

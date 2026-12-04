@@ -73,7 +73,7 @@ public static class GymChaosSquatBarGripVerifier
         EditorApplication.update -= Tick;
         EditorApplication.playModeStateChanged -= PlayModeChanged;
         if (Application.isBatchMode && SessionState.GetBool(RequestedKey, false))
-            EditorApplication.Exit(1);
+            GymChaosVerifierExit.Quit(1);
     }
 
     private static void Tick()
@@ -445,7 +445,7 @@ public static class GymChaosSquatBarGripVerifier
     {
         SessionState.EraseBool(RequestedKey);
         EditorApplication.update -= Tick;
-        if (Application.isBatchMode) EditorApplication.Exit(code);
+        if (Application.isBatchMode) GymChaosVerifierExit.Quit(code);
         else EditorApplication.isPlaying = false;
     }
 }

@@ -39,7 +39,7 @@ public static class GymChaosEditModeTestRunner
             Debug.Log(failed == 0
                 ? $"GYMCHAOS_EDITMODE_TESTS_OK passed={result.PassCount}"
                 : $"GYMCHAOS_EDITMODE_TESTS_FAILED failed={failed}");
-            EditorApplication.Exit(failed == 0 ? 0 : 1);
+            GymChaosVerifierExit.Quit(failed == 0 ? 0 : 1);
         }
     }
 }

@@ -50,7 +50,7 @@ public static class GymChaosSaveSplitVerifier
         if (string.IsNullOrEmpty(legacy)) PlayerPrefs.DeleteKey(LegacyProgressionKey);
         else PlayerPrefs.SetString(LegacyProgressionKey, legacy);
         if (Directory.Exists(directory)) Directory.Delete(directory, true);
-        EditorApplication.Exit(code);
+        GymChaosVerifierExit.Quit(code);
     }
 
     private static void VerifyMigration(string directory)

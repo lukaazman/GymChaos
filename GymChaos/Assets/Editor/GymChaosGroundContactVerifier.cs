@@ -56,7 +56,7 @@ public static class GymChaosGroundContactVerifier
         if (importProblem != null)
         {
             Debug.LogError("GYMCHAOS_GROUND_CONTACT_FAIL " + importProblem);
-            if (Application.isBatchMode) EditorApplication.Exit(1);
+            if (Application.isBatchMode) GymChaosVerifierExit.Quit(1);
             return;
         }
         SessionState.SetBool(RequestedKey, true);

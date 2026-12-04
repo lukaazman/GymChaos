@@ -242,7 +242,7 @@ public static class GymChaosPeerVerifier
         guestC.Disconnect();
         stray.Disconnect();
         GymPeerHost.Stop();
-        EditorApplication.Exit(exitCode);
+        GymChaosVerifierExit.Quit(exitCode);
     }
 }
 #endif

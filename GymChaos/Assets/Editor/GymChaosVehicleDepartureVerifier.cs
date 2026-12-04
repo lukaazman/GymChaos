@@ -177,7 +177,7 @@ public static class GymChaosVehicleDepartureVerifier
     private static void ExitRestoringSave(int code)
     {
         GymChaosVerifierSave.Restore();
-        EditorApplication.Exit(code);
+        GymChaosVerifierExit.Quit(code);
     }
 
     private static void Tick()

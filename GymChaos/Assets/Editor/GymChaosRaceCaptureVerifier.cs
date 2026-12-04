@@ -60,7 +60,7 @@ public static class GymChaosRaceCaptureVerifier
         EditorApplication.update -= Tick;
         GymChaosVerifierClock.EndFixedStep();
         GymChaosVerifierSave.Restore();
-        if (Application.isBatchMode && SessionState.GetBool(RequestedKey, false)) EditorApplication.Exit(1);
+        if (Application.isBatchMode && SessionState.GetBool(RequestedKey, false)) GymChaosVerifierExit.Quit(1);
     }
 
     private static void Tick()
@@ -516,7 +516,7 @@ public static class GymChaosRaceCaptureVerifier
         if (Application.isBatchMode)
         {
             GymChaosVerifierExit.Record(code);
-            EditorApplication.Exit(code);
+            GymChaosVerifierExit.Quit(code);
         }
         else
         {

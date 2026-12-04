@@ -23,12 +23,12 @@ public static class GymChaosVersionedLooksVerifier
             VerifyDefaults();
             Debug.Log($"GYMCHAOS_VERSIONED_LOOKS_OK members={GymVersionedLooks.MemberCount} " +
                 $"vehicles={GymVersionedLooks.VehicleCount}");
-            EditorApplication.Exit(0);
+            GymChaosVerifierExit.Quit(0);
         }
         catch (Exception exception)
         {
             Debug.LogError("GYMCHAOS_VERSIONED_LOOKS_FAILED " + exception);
-            EditorApplication.Exit(1);
+            GymChaosVerifierExit.Quit(1);
         }
     }
 

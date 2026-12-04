@@ -164,7 +164,7 @@ public static class GymChaosEnemyBehaviorVerifier
             EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
             if (Application.isBatchMode)
             {
-                EditorApplication.Exit(verificationCompleted && !verificationFailed ? 0 : 1);
+                GymChaosVerifierExit.Quit(verificationCompleted && !verificationFailed ? 0 : 1);
             }
         }
     }

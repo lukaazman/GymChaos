@@ -32,7 +32,8 @@ param(
 )
 
 # Prints one "REGRESSION <index> <verifier> exit=<n> seconds=<s> <first error>"
-# line per run, then REGRESSION_DONE. Runs are balanced across lanes by the
+# line per run, then REGRESSION_DONE. Each lane runs its verifiers in one Unity
+# process (GymChaosVerifierSuite); a failure is retried alone on the main project. Runs are balanced across lanes by the
 # durations recorded in Logs/verify/regression-durations.json (longest first).
 
 $ErrorActionPreference = 'Stop'
@@ -112,34 +113,54 @@ $jobs = foreach ($lane in $laneRuns.Keys)
     $product = if ($lane -eq 1) { 'GymChaos' } else { "GymChaos-lane$lane" }
     Start-Job -ArgumentList $check, $project, $lane, @($laneRuns[$lane]), $Prefix, "$prefsRoot\$product" -ScriptBlock {
         param($check, $project, $lane, $runs, $prefix, $prefsKey)
+        # One Unity process per lane runs the lane's verifiers as a suite
+        # (GymChaosVerifierSuite): one Editor start instead of one per verifier.
+        # The suite clears PlayerPrefs before each verifier; the registry
+        # backup puts the user's prefs back afterwards.
         $backup = Join-Path $env:TEMP "gymchaos-prefs-lane$lane.reg"
         reg export $prefsKey $backup /y 2>$null | Out-Null
+        $name = "$prefix-lane$lane-suite"
+        $env:GYMCHAOS_SUITE = ($runs | ForEach-Object { $_.Verifier }) -join ','
+        $env:GYMCHAOS_SUITE_RESET_PREFS = '1'
+        & $check -Method 'GymChaosVerifierSuite.Run' -Name $name -ProjectPath $project | Out-Null
+        if (Test-Path $backup) { reg import $backup 2>$null | Out-Null }
+        $logPath = Join-Path (Split-Path $check -Parent | Split-Path -Parent) "Logs\verify\$name.log"
+        $log = if (Test-Path $logPath) { Get-Content $logPath } else { @() }
+        # Slice the suite log per verifier: lines from its START to its RESULT.
+        $slices = @{}
+        $results = @{}
+        $current = $null
+        foreach ($line in $log)
+        {
+            if ($line -match '^GYMCHAOS_SUITE_START (\S+)') { $current = $Matches[1]; $slices[$current] = New-Object System.Collections.ArrayList; continue }
+            if ($line -match '^GYMCHAOS_SUITE_RESULT (\S+) exit=(\d+) seconds=(\d+)') { $results[$Matches[1]] = @([int]$Matches[2], [int]$Matches[3]); $current = $null; continue }
+            if ($current) { [void]$slices[$current].Add($line) }
+        }
         foreach ($run in $runs)
         {
-            $watch = [Diagnostics.Stopwatch]::StartNew()
-            $output = & $check -Method "$($run.Verifier).Run" -Name "$prefix-$($run.Index)-$($run.Verifier)" -ProjectPath $project
-            $exit = $LASTEXITCODE
-            $watch.Stop()
-            if (Test-Path $backup) { reg import $backup 2>$null | Out-Null }
-            # UnityEditor.Search indexing in a fresh lane logs a harmless
-            # ArgumentOutOfRangeException; never report it as the failure.
-            $firstError = $output | Where-Object { $_ -match 'Exception:' -and $_ -notmatch '^ArgumentOutOfRangeException: Index was out of range' } | Select-Object -First 1
-            if (-not $firstError) { $firstError = $output | Where-Object { $_ -match '_FAIL' } | Select-Object -First 1 }
-            if (-not $firstError -and $exit -ne 0)
+            $exit = 1
+            $seconds = 0
+            $firstError = $null
+            if ($results.ContainsKey($run.Verifier))
             {
-                # No verifier error: name the infrastructure cause (e.g. the
-                # ILPP pipe race when several Unity processes compile at once).
-                $logPath = Join-Path (Split-Path $check -Parent | Split-Path -Parent) "Logs\verify\$prefix-$($run.Index)-$($run.Verifier).log"
-                $firstError = if (Test-Path $logPath) {
-                    Select-String -Path $logPath -Pattern 'ILPPTrigger: .*|Scripts have compiler errors|error CS\d+.*' |
-                        Select-Object -First 1 | ForEach-Object { 'INFRA ' + $_.Matches[0].Value }
-                } else { $null }
+                $exit, $seconds = $results[$run.Verifier]
+                $slice = $slices[$run.Verifier]
+                # UnityEditor.Search indexing in a fresh lane logs a harmless
+                # ArgumentOutOfRangeException; never report it as the failure.
+                $firstError = $slice | Where-Object { $_ -match 'Exception:' -and $_ -notmatch '^ArgumentOutOfRangeException: Index was out of range' } | Select-Object -First 1
+                if (-not $firstError) { $firstError = $slice | Where-Object { $_ -match '_FAIL' -and $_ -notmatch 'GYMCHAOS_ROAM_ROUTE_FAILED' } | Select-Object -First 1 }
+            }
+            else
+            {
+                # The suite died before this verifier reported: name the cause.
+                $firstError = $log | Select-String -Pattern 'ILPPTrigger: .*|Scripts have compiler errors|error CS\d+.*|Crash!!!' |
+                    Select-Object -First 1 | ForEach-Object { 'INFRA ' + $_.Matches[0].Value }
+                if (-not $firstError) { $firstError = 'INFRA suite ended before this verifier reported' }
             }
             [pscustomobject]@{
-                Index = $run.Index; Verifier = $run.Verifier; Exit = $exit; Lane = $lane
-                Seconds = [int]$watch.Elapsed.TotalSeconds
+                Index = $run.Index; Verifier = $run.Verifier; Exit = $exit; Lane = $lane; Seconds = $seconds
                 # Passing runs print no detail: shorter output per regression.
-                Detail = if ($exit -ne 0 -and $firstError) { $firstError.Substring(0, [Math]::Min(260, $firstError.Length)) } else { '' }
+                Detail = if ($exit -ne 0 -and $firstError) { "$firstError".Substring(0, [Math]::Min(260, "$firstError".Length)) } else { '' }
             }
         }
     }

@@ -27,7 +27,7 @@ public static class GymHeadwearVerifier
     public static void Finish(int result)
     {
         SessionState.SetBool(Key, false);
-        EditorApplication.Exit(result);
+        GymChaosVerifierExit.Quit(result);
     }
 }
 

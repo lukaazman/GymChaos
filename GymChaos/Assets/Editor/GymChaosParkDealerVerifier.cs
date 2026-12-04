@@ -68,7 +68,7 @@ public static class GymChaosParkDealerVerifier
         EditorApplication.playModeStateChanged -= PlayModeChanged;
         Cleanup();
         if (Application.isBatchMode && SessionState.GetBool(RequestedKey, false))
-            EditorApplication.Exit(1);
+            GymChaosVerifierExit.Quit(1);
     }
 
     private static void Tick()
@@ -394,7 +394,7 @@ public static class GymChaosParkDealerVerifier
         if (Application.isBatchMode)
         {
             GymChaosVerifierExit.Record(code);
-            EditorApplication.Exit(code);
+            GymChaosVerifierExit.Quit(code);
         }
         else
         {

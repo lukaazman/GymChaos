@@ -161,7 +161,7 @@ public static class GymChaosProgressionVerifier
             EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
             if (Application.isBatchMode)
             {
-                EditorApplication.Exit(completed ? 0 : 1);
+                GymChaosVerifierExit.Quit(completed ? 0 : 1);
             }
         }
     }

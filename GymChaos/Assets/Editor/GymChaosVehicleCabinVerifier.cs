@@ -84,7 +84,7 @@ public static class GymChaosVehicleCabinVerifier
     {
         if (state == PlayModeStateChange.EnteredPlayMode)
         {
-            startedAt = EditorApplication.timeSinceStartup;
+            startedAt = Time.timeAsDouble;
             stage = Stage.Boot;
             queue.Clear();
             failures.Clear();
@@ -107,7 +107,7 @@ public static class GymChaosVehicleCabinVerifier
     private static void Tick()
     {
         if (finished || !EditorApplication.isPlaying) return;
-        double now = EditorApplication.timeSinceStartup;
+        double now = Time.timeAsDouble;
         try
         {
             if (now - startedAt > 600d) throw new TimeoutException("whole run");

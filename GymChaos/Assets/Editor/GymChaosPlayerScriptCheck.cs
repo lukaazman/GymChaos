@@ -39,7 +39,7 @@ public static class GymChaosPlayerScriptCheck
         {
             Debug.LogError("GYMCHAOS_PLAYER_SCRIPTS_FAILED " + exception.Message);
         }
-        EditorApplication.Exit(code);
+        GymChaosVerifierExit.Quit(code);
     }
 }
 #endif

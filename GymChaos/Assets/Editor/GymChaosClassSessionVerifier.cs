@@ -55,12 +55,12 @@ public static class GymChaosClassSessionVerifier
             VerifyFailedWrite(directory);
             Debug.Log("GYMCHAOS_CLASS_SESSION_DATA_OK classes=5 slots=independent " +
                 "recovery=backup future=refused unknownClass=refused failedWrite=preserved");
-            EditorApplication.Exit(0);
+            GymChaosVerifierExit.Quit(0);
         }
         catch (Exception exception)
         {
             Debug.LogError("GYMCHAOS_CLASS_SESSION_DATA_FAILED " + exception);
-            EditorApplication.Exit(1);
+            GymChaosVerifierExit.Quit(1);
         }
         finally
         {
