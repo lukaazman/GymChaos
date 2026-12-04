@@ -35,12 +35,12 @@ public static class GymChaosPlayerCustomizeVerifier
             VerifyNames();
             Debug.Log($"GYMCHAOS_PLAYER_CUSTOMIZE_OK {asset} builds={builds} {shells} {capture} " +
                 "save=roundtrip migration=v5 net=sanitized versions=per-member");
-            EditorApplication.Exit(0);
+            GymChaosVerifierExit.Quit(0);
         }
         catch (Exception exception)
         {
             Debug.LogError("GYMCHAOS_PLAYER_CUSTOMIZE_FAILED " + exception);
-            EditorApplication.Exit(1);
+            GymChaosVerifierExit.Quit(1);
         }
         finally
         {

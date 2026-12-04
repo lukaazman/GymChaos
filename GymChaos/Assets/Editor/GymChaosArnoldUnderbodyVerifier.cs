@@ -50,7 +50,7 @@ public static class GymChaosArnoldUnderbodyVerifier
         {
             Debug.LogError("GYMCHAOS_ARNOLD_UNDERBODY_FAIL " + exception.Message);
         }
-        EditorApplication.Exit(code);
+        GymChaosVerifierExit.Quit(code);
     }
 
     private static float MinY(GltfRoot gltf, byte[] binary, GltfNode node)

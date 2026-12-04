@@ -118,7 +118,7 @@ public static class GymChaosProteinStoreVerifier
         bool wasRequested = SessionState.GetBool(RequestedKey, false);
         SessionState.EraseBool(RequestedKey);
         if (Application.isBatchMode && wasRequested)
-            EditorApplication.Exit(completed && !verificationFailed ? 0 : 1);
+            GymChaosVerifierExit.Quit(completed && !verificationFailed ? 0 : 1);
     }
 
     private static void Tick()

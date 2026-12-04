@@ -17,44 +17,53 @@ concurrency:
 
 jobs:
   verify:
-    name: ${{ matrix.verifier }}
+    name: ${{ matrix.shard }}
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
       fail-fast: false
+      # Each shard runs its verifiers in one Unity process
+      # (GymChaosVerifierSuite): one license activation per shard instead of
+      # one per verifier. Shards are balanced by local verifier seconds (about
+      # 3 min each). Six, not three: Unity on Linux can crash in a domain
+      # reload, and fewer verifiers per process means fewer reloads.
       matrix:
-        verifier:
-          - Police
-          - ProteinStore
-          - OutdoorPerimeter
-          - LockerVisit
-          - Visitor
-          - EnemyBehavior
-          - VehicleTraffic
-          - VehicleDeparture
-          - DavieBus
-          - DoorwayPriority
-          - DeadliftPath
-          - MembersCount
-          - VisitorUnstick
-          - PlayMode
-          - Overhaul
+        include:
+          - shard: Fixer, members, EditMode tests
+            suite: Fixer,MembersCount,VersionedLooks,GymChaosEditModeTestRunner.Run
+          - shard: Hits, locker, bus, customize, player build
+            suite: EnemyHittable,LockerVisit,DavieBus,PlayerCustomize,GymChaosPlayerScriptCheck.Run
+          - shard: Car cabins, departures, visitors, perimeter
+            suite: VehicleCabin,VehicleDeparture,Visitor,OutdoorPerimeter
+          - shard: Doorway, traffic, homeless, play mode
+            suite: DoorwayPriority,VehicleTraffic,Homeless,PlayMode
+          - shard: Store, enemy AI, death, deadlift, menus, dealer
+            suite: ProteinStore,EnemyBehavior,DeathMarker,DeadliftPath,Dropdown,ParkDealer,VisualRebuild
+          - shard: Police, unstick, eye bars, seats, looks
+            suite: Overhaul,Police,VisitorUnstick,EyeBar,SeatFit,VisualStyle,VehicleRemake,AppearanceMenu
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Asset .meta files are in the key: a changed asset set rebuilds the
+      # cache instead of reimporting on top of an ever older Library.
       - name: Cache Unity Library
         uses: actions/cache@v4
         with:
           path: GymChaos/Library
-          key: ${{ runner.os }}-unity-library-regression-${{ hashFiles('GymChaos/ProjectSettings/ProjectVersion.txt', 'GymChaos/Packages/packages-lock.json') }}
+          key: ${{ runner.os }}-unity-library-regression-${{ hashFiles('GymChaos/ProjectSettings/ProjectVersion.txt', 'GymChaos/Packages/packages-lock.json', 'GymChaos/Assets/**/*.meta') }}
           restore-keys: |
+            ${{ runner.os }}-unity-library-regression-
             ${{ runner.os }}-unity-library-
 
-      # A verifier failure fails the job at once. Only a failure with no verifier
-      # verdict in the Unity log (license activation, Unity crash, lost runner)
-      # is retried, once: see Tools/ci-classify-unity-failure.sh.
-      - name: Run ${{ matrix.verifier }} verifier
+      # A verifier, compile or unknown failure fails the job at once. Only a
+      # license or crash failure is retried, once: see
+      # Tools/ci-classify-unity-failure.sh.
+      # A Unity crash can leave the editor hanging instead of exiting; the
+      # step timeout turns that into a failure the classifier sees as a crash.
+      - name: Run ${{ matrix.shard }}
         id: run
+        timeout-minutes: 25
         continue-on-error: true
         uses: game-ci/unity-builder@v4
         env:
@@ -64,20 +73,40 @@ jobs:
         with:
           projectPath: GymChaos
           targetPlatform: StandaloneLinux64
-          buildMethod: GymChaos${{ matrix.verifier }}Verifier.Run
+          buildMethod: GymChaosVerifierSuite.Run
           manualExit: true
           versioning: None
-          customParameters: -nographics -logFile /github/workspace/unity-ci.log
+          customParameters: -nographics -GYMCHAOS_SUITE_REPORT /github/workspace/suite-report.log -GYMCHAOS_SUITE ${{ matrix.suite }} -GYMCHAOS_SUITE_RESET_PREFS 1
 
       - name: Classify failure
         id: classify
         if: steps.run.outcome == 'failure'
         shell: bash
-        run: bash Tools/ci-classify-unity-failure.sh unity-ci.log
+        run: bash Tools/ci-classify-unity-failure.sh suite-report.log "$GITHUB_OUTPUT" unity-ci-summary.log
 
-      - name: Retry ${{ matrix.verifier }} verifier after infrastructure failure
+      - name: Upload failure summary
+        if: steps.run.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unity-ci-summary-${{ matrix.shard }}
+          path: unity-ci-summary.log
+          retention-days: 7
+
+      - name: Stop a hung Unity container
+        if: steps.run.outcome == 'failure'
+        shell: bash
+        run: docker ps -q | xargs -r docker kill
+
+      # A license server refusal is often transient; give it a minute.
+      - name: Wait before license retry
+        if: steps.classify.outputs.cause == 'license'
+        shell: bash
+        run: sleep 60
+
+      - name: Retry ${{ matrix.shard }} after infrastructure failure
         id: retry
         if: steps.classify.outputs.infra == 'true'
+        timeout-minutes: 25
         continue-on-error: true
         uses: game-ci/unity-builder@v4
         env:
@@ -87,10 +116,10 @@ jobs:
         with:
           projectPath: GymChaos
           targetPlatform: StandaloneLinux64
-          buildMethod: GymChaos${{ matrix.verifier }}Verifier.Run
+          buildMethod: GymChaosVerifierSuite.Run
           manualExit: true
           versioning: None
-          customParameters: -nographics
+          customParameters: -nographics -GYMCHAOS_SUITE ${{ matrix.suite }} -GYMCHAOS_SUITE_RESET_PREFS 1
 
       - name: Fail the job
         if: steps.run.outcome == 'failure' && steps.retry.outcome != 'success'

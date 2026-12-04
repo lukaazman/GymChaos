@@ -46,7 +46,7 @@ public static class GymChaosNetPhase1Verifier
             GymNetSession.End();
             if (relay != null && !relay.HasExited) relay.Kill();
         }
-        EditorApplication.Exit(code);
+        GymChaosVerifierExit.Quit(code);
     }
 
     private static Process StartRelay()

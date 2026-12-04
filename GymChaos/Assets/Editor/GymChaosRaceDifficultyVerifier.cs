@@ -88,7 +88,7 @@ public static class GymChaosRaceDifficultyVerifier
         {
             if (hud != null) UnityEngine.Object.DestroyImmediate(hud.gameObject);
         }
-        if (Application.isBatchMode) EditorApplication.Exit(code);
+        if (Application.isBatchMode) GymChaosVerifierExit.Quit(code);
     }
 
     // With a graphics device: Logs/agent/race-difficulty.png of the results row.

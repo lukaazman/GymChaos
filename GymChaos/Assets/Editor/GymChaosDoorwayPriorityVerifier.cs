@@ -110,7 +110,7 @@ public static class GymChaosDoorwayPriorityVerifier
         bool wasRequested = SessionState.GetBool(RequestedKey, false);
         SessionState.EraseBool(RequestedKey);
         if (Application.isBatchMode && wasRequested)
-            EditorApplication.Exit(completed ? 0 : 1);
+            GymChaosVerifierExit.Quit(completed ? 0 : 1);
     }
 
     private static void Tick()

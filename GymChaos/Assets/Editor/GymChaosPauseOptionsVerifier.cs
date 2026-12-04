@@ -134,7 +134,7 @@ public static class GymChaosPauseOptionsVerifier
 
         if (Application.isBatchMode)
         {
-            EditorApplication.Exit(exitCode);
+            GymChaosVerifierExit.Quit(exitCode);
         }
     }
 

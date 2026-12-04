@@ -56,7 +56,7 @@ public static class GymChaosTutorialVerifier
                 UnityEngine.Object.DestroyImmediate(doorObject);
             }
         }
-        if (Application.isBatchMode) EditorApplication.Exit(code);
+        if (Application.isBatchMode) GymChaosVerifierExit.Quit(code);
     }
 
     // ------------------------------------------------------------ state rules

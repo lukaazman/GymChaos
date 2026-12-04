@@ -97,7 +97,7 @@ public static class GymChaosDavieBusVerifier
         EditorApplication.update -= Tick;
         EditorApplication.playModeStateChanged -= PlayModeChanged;
         if (Application.isBatchMode && SessionState.GetBool(RequestedKey, false))
-            EditorApplication.Exit(1);
+            GymChaosVerifierExit.Quit(1);
         SessionState.EraseBool(RequestedKey);
     }
 
@@ -349,7 +349,7 @@ public static class GymChaosDavieBusVerifier
         SessionState.EraseBool(RequestedKey);
         if (Application.isBatchMode)
         {
-            EditorApplication.Exit(code);
+            GymChaosVerifierExit.Quit(code);
             return;
         }
         // Never close a live Editor; just leave play mode.

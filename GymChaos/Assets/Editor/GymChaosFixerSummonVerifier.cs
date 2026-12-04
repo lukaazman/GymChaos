@@ -62,7 +62,7 @@ public static class GymChaosFixerSummonVerifier
         EditorApplication.playModeStateChanged -= PlayModeChanged;
         RestoreProgression();
         if (Application.isBatchMode && SessionState.GetBool(RequestedKey, false))
-            EditorApplication.Exit(1);
+            GymChaosVerifierExit.Quit(1);
     }
 
     private static void Tick()
@@ -307,7 +307,7 @@ public static class GymChaosFixerSummonVerifier
         if (Application.isBatchMode)
         {
             GymChaosVerifierExit.Record(code);
-            EditorApplication.Exit(code);
+            GymChaosVerifierExit.Quit(code);
         }
         else
         {

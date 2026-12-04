@@ -77,7 +77,7 @@ public static class GymChaosHudNoticeVerifier
         {
             if (hud != null) UnityEngine.Object.DestroyImmediate(hud.gameObject);
         }
-        if (Application.isBatchMode) EditorApplication.Exit(exitCode);
+        if (Application.isBatchMode) GymChaosVerifierExit.Quit(exitCode);
     }
 
     private static void Require(bool condition, string message)

@@ -80,7 +80,7 @@ public static class GymChaosCityDystopiaVerifier
             EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
             if (Application.isBatchMode)
             {
-                EditorApplication.Exit(verificationFailed ? 1 : 0);
+                GymChaosVerifierExit.Quit(verificationFailed ? 1 : 0);
             }
         }
     }

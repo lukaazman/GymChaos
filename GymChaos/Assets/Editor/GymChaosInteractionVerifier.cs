@@ -28,7 +28,7 @@ public static class GymChaosInteractionVerifier
         }
         if (Application.isBatchMode)
         {
-            EditorApplication.Exit(code);
+            GymChaosVerifierExit.Quit(code);
         }
     }
 
