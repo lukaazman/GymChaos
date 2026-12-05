@@ -12,12 +12,12 @@ param(
         'GymChaosVehicleRemakeVerifier', 'GymChaosVehicleCabinVerifier', 'GymChaosFixerVerifier',
         'GymChaosParkDealerVerifier', 'GymChaosHomelessVerifier', 'GymChaosDeathMarkerVerifier',
         'GymChaosEnemyHittableVerifier', 'GymChaosEyeBarVerifier', 'GymChaosDropdownVerifier',
-        'GymChaosPlayerScriptCheck'),
+        'GymChaosPlayerScriptCheck', 'GymChaosParodyNamesVerifier'),
     [string]$Prefix = 'regression',
     # Parallel Unity processes. Lane 1 is the repository project; lanes 2..N
     # are mirror projects under .lanes/ (Assets and Packages are junctions,
-    # ProjectSettings is copied with a distinct productName so each lane has
-    # its own PlayerPrefs, Library is per lane).
+    # ProjectSettings is copied, Library is per lane). Invoke-UnityCheck gives
+    # every project path its own PlayerPrefs.
     [ValidateRange(1, 4)]
     [int]$Lanes = 4,
     # Failed runs are retried this many times, sequentially on the main
@@ -58,14 +58,10 @@ function Get-LaneProject([int]$lane)
         }
     }
     # Fresh settings each run (they are tiny) so edits in the main project
-    # reach the lane; a distinct productName isolates PlayerPrefs.
+    # reach the lane.
     $settings = Join-Path $project 'ProjectSettings'
     if (Test-Path $settings) { Remove-Item $settings -Recurse -Force -Confirm:$false }
     Copy-Item (Join-Path $mainProject 'ProjectSettings') $settings -Recurse
-    $projectSettingsFile = Join-Path $settings 'ProjectSettings.asset'
-    $text = (Get-Content $projectSettingsFile -Raw) -replace '(?m)^(\s*productName:\s*).*$', "`${1}GymChaos-lane$lane"
-    # No BOM: Unity parses the YAML header literally.
-    [IO.File]::WriteAllText($projectSettingsFile, $text, (New-Object Text.UTF8Encoding($false)))
     $library = Join-Path $project 'Library'
     if (-not (Test-Path $library))
     {
@@ -104,26 +100,21 @@ foreach ($run in ($runs | Sort-Object Estimate -Descending))
 # lanes open the shared Assets junction.
 & $check -Name "$Prefix-compile" | Out-Null
 
-$prefsRoot = 'HKCU\Software\Unity\UnityEditor\DefaultCompany'
 $started = Get-Date
 $jobs = foreach ($lane in $laneRuns.Keys)
 {
     if ($laneRuns[$lane].Count -eq 0) { continue }
     $project = Get-LaneProject $lane
-    $product = if ($lane -eq 1) { 'GymChaos' } else { "GymChaos-lane$lane" }
-    Start-Job -ArgumentList $check, $project, $lane, @($laneRuns[$lane]), $Prefix, "$prefsRoot\$product" -ScriptBlock {
-        param($check, $project, $lane, $runs, $prefix, $prefsKey)
+    Start-Job -ArgumentList $check, $project, $lane, @($laneRuns[$lane]), $Prefix -ScriptBlock {
+        param($check, $project, $lane, $runs, $prefix)
         # One Unity process per lane runs the lane's verifiers as a suite
         # (GymChaosVerifierSuite): one Editor start instead of one per verifier.
-        # The suite clears PlayerPrefs before each verifier; the registry
-        # backup puts the user's prefs back afterwards.
-        $backup = Join-Path $env:TEMP "gymchaos-prefs-lane$lane.reg"
-        reg export $prefsKey $backup /y 2>$null | Out-Null
+        # The suite clears PlayerPrefs before each verifier (never the user's:
+        # batch runs use their own product name).
         $name = "$prefix-lane$lane-suite"
         $env:GYMCHAOS_SUITE = ($runs | ForEach-Object { $_.Verifier }) -join ','
         $env:GYMCHAOS_SUITE_RESET_PREFS = '1'
         & $check -Method 'GymChaosVerifierSuite.Run' -Name $name -ProjectPath $project | Out-Null
-        if (Test-Path $backup) { reg import $backup 2>$null | Out-Null }
         $logPath = Join-Path (Split-Path $check -Parent | Split-Path -Parent) "Logs\verify\$name.log"
         $log = if (Test-Path $logPath) { Get-Content $logPath } else { @() }
         # Slice the suite log per verifier: lines from its START to its RESULT.
@@ -174,9 +165,13 @@ foreach ($result in ($results | Sort-Object Index))
 {
     $durations[$result.Verifier] = $result.Seconds
     $status = "exit=$($result.Exit)"
+    # Same names as GymChaosVerifierSuite.Resolve: "Police" or "Type.Method".
+    $type, $method = $result.Verifier -split '\.(?=[^.]*$)', 2
+    if (-not $method) { $method = 'Run' }
+    if ($type -cnotlike 'GymChaos*') { $type = "GymChaos${type}Verifier" }
     for ($attempt = 1; $result.Exit -ne 0 -and $attempt -le $Retries; $attempt++)
     {
-        $output = & $check -Method "$($result.Verifier).Run" -Name "$Prefix-$($result.Index)-$($result.Verifier)-retry$attempt"
+        $output = & $check -Method "$type.$method" -Name "$Prefix-$($result.Index)-$($result.Verifier)-retry$attempt"
         if ($LASTEXITCODE -eq 0)
         {
             $status = "exit=$($result.Exit) retry$attempt=0 FLAKY"

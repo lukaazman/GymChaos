@@ -141,7 +141,7 @@ public static class GymChaosRaceChaosVerifier
         // item turns a body on purpose (GymChaosRacePickupVerifier covers the items).
         Require(director.Pickups != null, "the chaos race has no pickups");
         director.Pickups.AiUsesItems = false;
-        GymRaceRacer goku = Find(director, "Goku");
+        GymRaceRacer goku = Find(director, "Gokoo");
         GymRaceRacer bus = Find(director, "Davie");
         Require(goku != null && bus != null, "no Goku or bus racer");
         EnemyFighter gokuBody = director.Drivers[goku.GridSlot];

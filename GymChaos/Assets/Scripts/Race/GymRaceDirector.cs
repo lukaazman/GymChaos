@@ -843,11 +843,11 @@ public sealed partial class GymRaceDirector : MonoBehaviour
         buggy.Mass = 760f;
         List<RacerSpec> roster = new List<RacerSpec>
         {
-            new RacerSpec { Name = "Zyzz", Identity = BodybuilderIdentity.Zyzz, Color = new Color(0.3f, 0.85f, 1f), Stats = zyzz, Lane = -1.4f, Skill = 1.02f, Aggression = 0.1f },
-            new RacerSpec { Name = "Cbum", Identity = BodybuilderIdentity.Cbum, Color = new Color(1f, 0.75f, 0.2f), Stats = baseStats, Lane = 1.2f, Skill = 1f, Aggression = 0.2f },
+            new RacerSpec { Identity = BodybuilderIdentity.Zyzz, Color = new Color(0.3f, 0.85f, 1f), Stats = zyzz, Lane = -1.4f, Skill = 1.02f, Aggression = 0.1f },
+            new RacerSpec { Identity = BodybuilderIdentity.Cbum, Color = new Color(1f, 0.75f, 0.2f), Stats = baseStats, Lane = 1.2f, Skill = 1f, Aggression = 0.2f },
             new RacerSpec { Name = "Officer", Identity = BodybuilderIdentity.Policeman, Police = true, Color = new Color(0.35f, 0.5f, 1f), Stats = police, Lane = 0f, Skill = 0.98f, Aggression = 0.6f },
-            new RacerSpec { Name = "Jay Cutler", Identity = BodybuilderIdentity.JayCutler, Color = new Color(0.45f, 1f, 0.45f), Stats = jay, Lane = -0.8f, Skill = 0.99f, Aggression = 0.15f },
-            new RacerSpec { Name = "Arnold", Identity = BodybuilderIdentity.Arnold, Color = new Color(1f, 0.35f, 0.3f), Stats = arnold, Lane = 0.9f, Skill = 0.97f, Aggression = 0.35f },
+            new RacerSpec { Identity = BodybuilderIdentity.JayCutler, Color = new Color(0.45f, 1f, 0.45f), Stats = jay, Lane = -0.8f, Skill = 0.99f, Aggression = 0.15f },
+            new RacerSpec { Identity = BodybuilderIdentity.Arnold, Color = new Color(1f, 0.35f, 0.3f), Stats = arnold, Lane = 0.9f, Skill = 0.97f, Aggression = 0.35f },
             new RacerSpec { Name = "You", Player = true, Color = Color.white, Stats = buggy, Lane = 0f, Skill = 1f }
         };
         if (raceMode == RaceMode.Chaos)
@@ -866,7 +866,7 @@ public sealed partial class GymRaceDirector : MonoBehaviour
             bus.Handling *= 0.75f;
             bus.Grip *= 0.9f;
             bus.DriftAngle = 11f;
-            roster.Add(new RacerSpec { Name = "Goku", Identity = BodybuilderIdentity.Goku, Flyer = true, Color = new Color(1f, 0.55f, 0.15f), Stats = goku, Lane = -0.6f, Skill = 1f, Aggression = 0.1f });
+            roster.Add(new RacerSpec { Identity = BodybuilderIdentity.Goku, Flyer = true, Color = new Color(1f, 0.55f, 0.15f), Stats = goku, Lane = -0.6f, Skill = 1f, Aggression = 0.1f });
             roster.Add(new RacerSpec { Name = "Davie", Identity = BodybuilderIdentity.Davie, Bus = true, Color = new Color(0.95f, 0.85f, 0.3f), Stats = bus, Lane = 0f, Skill = 0.9f, Aggression = 0.5f });
         }
         return roster;
@@ -937,16 +937,17 @@ public sealed partial class GymRaceDirector : MonoBehaviour
         for (int slot = 0; slot < cars.Count; slot++)
         {
             RacerSpec spec = specs[slot];
+            string name = spec.Name ?? GymVisualStyle.ParodyName(spec.Identity);
             GymRaceVehicleFactory.Car car = cars[slot];
             Pose pose = GridPose(slot);
             Bounds local = LocalBounds(car.Holder);
-            GymRaceKart kart = GymRaceKart.Create("Race Kart - " + spec.Name, pose.position, pose.rotation * Vector3.forward, ScaledStats(spec), car.Holder);
+            GymRaceKart kart = GymRaceKart.Create("Race Kart - " + name, pose.position, pose.rotation * Vector3.forward, ScaledStats(spec), car.Holder);
             ApplyChaosTuning(kart);
             kart.transform.SetParent(transform, true);
             kart.ControlsEnabled = false;
             kart.MeterFilling = false;
             GymRaceRacer racer = kart.gameObject.AddComponent<GymRaceRacer>();
-            racer.DisplayName = spec.Name;
+            racer.DisplayName = name;
             racer.Color = spec.Color;
             racer.IsPlayer = spec.Player;
             racer.GridSlot = slot;
@@ -1000,7 +1001,7 @@ public sealed partial class GymRaceDirector : MonoBehaviour
                 {
                     // No cabin for this rig: keep the car driverless rather than show a T-pose.
                     driver.gameObject.SetActive(false);
-                    Debug.LogWarning($"GYMCHAOS_RACE_DRIVER_UNSEATED racer={spec.Name}");
+                    Debug.LogWarning($"GYMCHAOS_RACE_DRIVER_UNSEATED racer={name}");
                 }
             }
             kart.AttachTrack(track);

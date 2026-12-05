@@ -35,18 +35,23 @@ public static partial class GymVisualStyle
 
     public static readonly Look OgLook = new Look(1f, 1f, 0.78f, 1f, 0f);
 
+    // Real people and the anime hero go by parody names in both looks; the
+    // enum keeps the real names as internal identifiers only.
+    private static readonly Dictionary<BodybuilderIdentity, string> ParodyNames =
+        new Dictionary<BodybuilderIdentity, string>
+        {
+            { BodybuilderIdentity.Arnold, "Arnulf Schnitzel" },
+            { BodybuilderIdentity.Cbum, "CBun" },
+            { BodybuilderIdentity.Zyzz, "Zizzle" },
+            { BodybuilderIdentity.Ronnie, "Donnie Goldman" },
+            { BodybuilderIdentity.JayCutler, "Ray Butler" },
+            { BodybuilderIdentity.Goku, "Gokoo" }
+        };
+
     private static readonly Dictionary<BodybuilderIdentity, string> RemakeNames =
         new Dictionary<BodybuilderIdentity, string>
         {
-            { BodybuilderIdentity.Arnold, "Arnold Schnitzel" },
-            { BodybuilderIdentity.Cbum, "CBun" },
-            { BodybuilderIdentity.Zyzz, "Zizzle" },
-            { BodybuilderIdentity.Ronnie, "Big Ron" },
-            { BodybuilderIdentity.JayCutler, "Jay Butler" },
-            { BodybuilderIdentity.Goku, "Gokoo" },
             { BodybuilderIdentity.Policeman, "Officer Pudding" },
-            // Remade under their own names.
-            { BodybuilderIdentity.Mark, "Mark" },
             { BodybuilderIdentity.Manwithsuit1, "manwithsuit1" }
         };
 
@@ -67,8 +72,12 @@ public static partial class GymVisualStyle
     public static string ModelPath(string file) => "Characters/Remake/" + file + "_authored";
     public static string TexturePath(string file) => "Characters/Remake/Textures/" + file;
 
+    public static string ParodyName(BodybuilderIdentity identity) =>
+        ParodyNames.TryGetValue(identity, out string name) ? name : null;
+
     public static string DisplayName(BodybuilderIdentity identity, string ogName) =>
-        GymVersionedLooks.IsSlop(identity) && RemakeNames.TryGetValue(identity, out string name) ? name : ogName;
+        ParodyName(identity) ??
+        (GymVersionedLooks.IsSlop(identity) && RemakeNames.TryGetValue(identity, out string name) ? name : ogName);
 
     public static string HomelessName(string ogName) => GymVersionedLooks.IsSlop("hank") ? "Hank Tank" : ogName;
 

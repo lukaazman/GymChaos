@@ -22,7 +22,9 @@ public static class GymChaosVerifierPrefs
             {
                 string project = System.IO.Path.GetFullPath(
                     System.IO.Path.Combine(Application.dataPath, "..")).TrimEnd('\\', '/').ToLowerInvariant();
-                scope = "GymChaos.Verifier[" + Hash128.Compute(project) + "].";
+                // Product name too: a backup taken from a verifier run's own PlayerPrefs
+                // must never be restored into the interactive Editor's save.
+                scope = "GymChaos.Verifier[" + Hash128.Compute(project) + "." + Application.productName + "].";
             }
             return scope;
         }

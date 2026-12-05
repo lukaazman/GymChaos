@@ -1832,6 +1832,12 @@ public sealed partial class GymVisitorAgent : MonoBehaviour
 				CompleteVehicleApproach();
 				return true;
 			}
+			// Pushed back indoors: leave through the door at once, before
+			// outdoor steering drags the body along the walls and the desk.
+			if (!vehicleDetourActive && TryBuildBackOutThroughDoorDetour(out Vector3[] backOut))
+			{
+				BeginVehicleDetour(travelTarget, backOut);
+			}
 			Vector3? exitLookAhead = (vehicleDetourActive ? GetVehicleRouteDetourLookAhead() : ((vehicleExitWaypoints != null && vehicleExitWaypointIndex + 1 < vehicleExitWaypoints.Length) ? new Vector3?(vehicleExitWaypoints[vehicleExitWaypointIndex + 1]) : ((Vector3?)null)));
 			bool isFinalVehicleWaypoint = !vehicleDetourActive && vehicleExitWaypoints != null && vehicleExitWaypointIndex == vehicleExitWaypoints.Length - 1;
 			bool num = !returningToVehicleAfterEntryAbort && !externalVehicleRouteVerification && !vehicleDetourActive && (vehicleExitUsesProteinStoreRoute ? (vehicleExitWaypointIndex == 0) : (vehicleExitWaypointIndex <= 1));
@@ -1853,7 +1859,12 @@ public sealed partial class GymVisitorAgent : MonoBehaviour
 				!returningToVehicleAfterEntryAbort &&
 				!externalVehicleRouteVerification &&
 				(!isStoreConnectorPoint || canUseStoreCornerLookAhead);
-			if (fighter.MoveVisitorAlongExteriorRoute(travelTarget, 2.35f, exitLookAhead, exitCompletionRadius, allowVehicleCornerLookAhead, returningToVehicleAfterEntryAbort || isFinalVehicleWaypoint || (!isStoreConnectorPoint && !exitLookAhead.HasValue)))
+			// A detour that starts on the gym floor leads out of the room: use the
+			// indoor mover, which can free a body that is pressed against a wall.
+			bool reachedVehicleWaypoint = vehicleDetourActive && fighter.IsVisitorOnGymFloor
+				? fighter.MoveVisitorTo(travelTarget, 2.2f, allowOutsideRoom: true, targetStation: null, requestedArrivalRadius: 0.675f, allowStaticCollisionEgress: true)
+				: fighter.MoveVisitorAlongExteriorRoute(travelTarget, 2.35f, exitLookAhead, exitCompletionRadius, allowVehicleCornerLookAhead, returningToVehicleAfterEntryAbort || isFinalVehicleWaypoint || (!isStoreConnectorPoint && !exitLookAhead.HasValue));
+			if (reachedVehicleWaypoint)
 			{
 				if (vehicleDetourActive)
 				{

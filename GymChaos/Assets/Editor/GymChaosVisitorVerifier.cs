@@ -73,7 +73,9 @@ public static class GymChaosVisitorVerifier
     }
     private static double workoutCompletionTime;
     private static double workoutRequestedAt;
+    private static double departureWaitStartedAt;
     private static double departureStartedAt;
+    private static bool departureShovedIndoors;
     private static Vector3 workoutCompletionPosition;
     private static bool workoutReleaseMoveValidated;
     private static bool groundingVerificationLogged;
@@ -146,7 +148,9 @@ public static class GymChaosVisitorVerifier
         squatDepthWaitStarted = -1d;
         workoutCompletionTime = 0d;
         workoutRequestedAt = 0d;
+        departureWaitStartedAt = 0d;
         departureStartedAt = 0d;
+        departureShovedIndoors = false;
         workoutCompletionPosition = Vector3.zero;
         workoutReleaseMoveValidated = false;
         groundingVerificationLogged = false;
@@ -167,6 +171,11 @@ public static class GymChaosVisitorVerifier
         savedPlayerControllerEnabled = false;
         playerIsolationActive = false;
     }
+
+    private static string DescribeVisitors() => string.Join("; ", Array.ConvertAll(
+        UnityEngine.Object.FindObjectsByType<GymVisitorAgent>(),
+        agent => $"enemy={agent.GetComponent<EnemyFighter>().Identity} state={agent.State} " +
+            $"inside={agent.IsInsideGym} busy={agent.IsBusy} position={agent.transform.position}"));
 
     private static void RestartWorkoutTest()
     {
@@ -617,13 +626,39 @@ public static class GymChaosVisitorVerifier
                 }
                 if (!departureRequested || departureFighter == null || departureVehicle == null)
                 {
+                    if (departureWaitStartedAt <= 0d)
+                    {
+                        departureWaitStartedAt = GymChaosVerifierClock.ScenarioNow;
+                    }
+                    else if (GymChaosVerifierClock.ScenarioNow - departureWaitStartedAt > 120d)
+                    {
+                        throw new InvalidOperationException(
+                            "GYMCHAOS_VISITOR_DEPARTURE_WAIT_TIMEOUT no visitor became eligible to depart: " +
+                            DescribeVisitors());
+                    }
                     return;
                 }
                 GymVisitorAgent completedDepartureAgent =
                     departureFighter.GetComponent<GymVisitorAgent>();
+                if (!departureShovedIndoors && completedDepartureAgent != null &&
+                    completedDepartureAgent.State == GymVisitorAgent.VisitorState.ApproachingVehicle)
+                {
+                    // An arriving visitor can shove a departing one back through
+                    // the open door (CI: Zyzz pushed Cbum beside the reception
+                    // desk). The walk to the car must still finish.
+                    GymDoorway door = UnityEngine.Object.FindAnyObjectByType<GymDoorway>();
+                    Vector3 indoors = door.InteriorPoint + Vector3.forward * 3.86f;
+                    indoors.y = departureFighter.transform.position.y;
+                    departureFighter.GetComponent<Rigidbody>().position = indoors;
+                    departureFighter.transform.position = indoors;
+                    departureShovedIndoors = true;
+                    Debug.Log($"GYMCHAOS_VISITOR_DEPARTURE_SHOVED_INDOORS enemy={departureFighter.Identity} point={indoors}");
+                    return;
+                }
                 bool walkedToVehicle = completedDepartureAgent != null &&
                     completedDepartureAgent.CompletedVehicleApproaches > departureApproachVersion;
-                if (!walkedToVehicle || !departureVehicle.HasCompletedDeparture ||
+                if (!departureShovedIndoors || !walkedToVehicle ||
+                    !departureVehicle.HasCompletedDeparture ||
                     departureFighter.gameObject.activeInHierarchy)
                 {
                     // This timer includes clearing the doorway and walking to the

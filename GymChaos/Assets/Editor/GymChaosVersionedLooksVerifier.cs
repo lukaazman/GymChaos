@@ -96,8 +96,10 @@ public static class GymChaosVersionedLooksVerifier
             Require(!GymVersionedLooks.IsSlopVehicle(key), key + " defaults to POTATO");
         Require(!GymVisualStyle.TryRemake(BodybuilderIdentity.Arnold, out _, out _),
             "Arnold has a remake path without choosing POTATO");
-        Require(GymVisualStyle.DisplayName(BodybuilderIdentity.Arnold, "Arnold") == "Arnold",
+        Require(GymVisualStyle.DisplayName(BodybuilderIdentity.Policeman, "Officer") == "Officer",
             "the DEFAULT name must be kept");
+        Require(GymVisualStyle.DisplayName(BodybuilderIdentity.Arnold, "Arnold") == "Arnulf Schnitzel",
+            "a real person must keep the parody name in DEFAULT");
         Require(GymVisualStyle.HomelessName("Hank") == "Hank", "Hank's DEFAULT name must be kept");
         Require(GymVisualStyle.FixerName("Lollipop Larry") == "Lollipop Larry", "Larry's DEFAULT name must be kept");
         // A save's tables always parse, even when an old file has none.

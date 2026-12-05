@@ -361,7 +361,7 @@ public static class GymChaosNetRaceVerifier
         CheckAiKept(director);
         GymRaceRacer remote = GuestRacer(director, guestId);
         Require(remote != null && remote.GridSlot == 6 && remote.Kart.RemoteDriven, "guest kart not in slot 6");
-        Require(remote.DisplayName == "Player " + (guestId + 1), "guest name " + remote.DisplayName);
+        Require(remote.DisplayName == "PLAYER " + (guestId + 1), "guest name " + remote.DisplayName);
         Require(director.PlayerRacer != null && director.PlayerRacer.GridSlot == 5, "host kart not in slot 5");
         Pose slot = GymRaceTrackLayout.GridSlot(6);
         Require(slot.position.z < GymRaceTrackLayout.GridSlot(5).position.z - 1f, "slot 6 not behind the last row");
@@ -372,7 +372,7 @@ public static class GymChaosNetRaceVerifier
     {
         var names = new HashSet<string>();
         foreach (GymRaceRacer racer in director.Racers) names.Add(racer.DisplayName);
-        foreach (string ai in new[] { "Zyzz", "Cbum", "Officer", "Jay Cutler", "Arnold", "You" })
+        foreach (string ai in new[] { "Zizzle", "CBun", "Officer", "Ray Butler", "Arnulf Schnitzel", "You" })
         {
             Require(names.Contains(ai), "racer missing: " + ai + " (" + string.Join(",", names) + ")");
         }
