@@ -1460,7 +1460,8 @@ public sealed partial class GymVisitorAgent
 		if (!(vehicleRouteStalledSeconds < 2.4f))
 		{
 			Vector3 resumeTarget = (vehicleDetourActive ? vehicleDetourResumeTarget : travelTarget);
-			if (!TryBuildCollisionCheckedVehicleDetour(resumeTarget, out Vector3[] detourWaypoints))
+			if (!TryBuildBackOutThroughDoorDetour(out Vector3[] detourWaypoints) &&
+				!TryBuildCollisionCheckedVehicleDetour(resumeTarget, out detourWaypoints))
 			{
 				vehicleRouteStalledSeconds = 0f;
 				lastVehicleRouteDistance = distance;
@@ -1489,17 +1490,21 @@ public sealed partial class GymVisitorAgent
 			}
 			else
 			{
-				vehicleDetourResumeTarget = resumeTarget;
-				vehicleDetourWaypoints = detourWaypoints;
-				vehicleDetourWaypointIndex = 0;
-				vehicleDetourActive = true;
-				vehicleRerouteAttempt++;
-				vehicleRouteDetourCount++;
-				travelTarget = detourWaypoints[0];
-				ResetVehicleRouteProgress();
-				Debug.LogWarning((object)($"GYMCHAOS_VISITOR_VEHICLE_ROUTE_REROUTE enemy={fighter.Identity} " + $"attempt={vehicleRerouteAttempt} detour={detourWaypoints[0]} waypoints={detourWaypoints.Length} " + $"resume={resumeTarget} blocker={fighter.LastVisitorRouteBlocker}"), (UnityEngine.Object)(object)this);
+				BeginVehicleDetour(resumeTarget, detourWaypoints);
 			}
 		}
+	}
+	private void BeginVehicleDetour(Vector3 resumeTarget, Vector3[] detourWaypoints)
+	{
+		vehicleDetourResumeTarget = resumeTarget;
+		vehicleDetourWaypoints = detourWaypoints;
+		vehicleDetourWaypointIndex = 0;
+		vehicleDetourActive = true;
+		vehicleRerouteAttempt++;
+		vehicleRouteDetourCount++;
+		travelTarget = detourWaypoints[0];
+		ResetVehicleRouteProgress();
+		Debug.LogWarning((object)($"GYMCHAOS_VISITOR_VEHICLE_ROUTE_REROUTE enemy={fighter.Identity} " + $"attempt={vehicleRerouteAttempt} detour={detourWaypoints[0]} waypoints={detourWaypoints.Length} " + $"resume={resumeTarget} blocker={fighter.LastVisitorRouteBlocker}"), (UnityEngine.Object)(object)this);
 	}
 	private Vector3? GetVehicleRouteDetourLookAhead()
 	{
@@ -1584,6 +1589,29 @@ public sealed partial class GymVisitorAgent
 			}
 			from = to;
 		}
+		return true;
+	}
+	// Another visitor can push a departing one back through the open door. The
+	// route to the car is all outdoors, so steering alone wedges it indoors
+	// while it holds the shared parking connector.
+	private bool TryBuildBackOutThroughDoorDetour(out Vector3[] detourWaypoints)
+	{
+		detourWaypoints = null;
+		if (state != VisitorState.ApproachingVehicle || doorway == null ||
+			GetDoorwayOutwardClearanceMeters() >= 0f ||
+			!fighter.IsVisitorOnGymFloor)
+		{
+			return false;
+		}
+		// Stalled again on the way out: whoever holds the doorway is a member.
+		if (vehicleDetourActive)
+		{
+			fighter.TryVisitorCrowdPassRouteBlocker();
+		}
+		float y = fighter.VisitorPhysicsPosition.y;
+		Vector3 interior = doorway.InteriorPoint;
+		interior.y = y;
+		detourWaypoints = new[] { interior, GetExteriorDoorClearPoint(y) };
 		return true;
 	}
 	private bool TryBuildCollisionCheckedVehicleDetour(

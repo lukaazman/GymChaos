@@ -165,9 +165,13 @@ foreach ($result in ($results | Sort-Object Index))
 {
     $durations[$result.Verifier] = $result.Seconds
     $status = "exit=$($result.Exit)"
+    # Same names as GymChaosVerifierSuite.Resolve: "Police" or "Type.Method".
+    $type, $method = $result.Verifier -split '\.(?=[^.]*$)', 2
+    if (-not $method) { $method = 'Run' }
+    if ($type -cnotlike 'GymChaos*') { $type = "GymChaos${type}Verifier" }
     for ($attempt = 1; $result.Exit -ne 0 -and $attempt -le $Retries; $attempt++)
     {
-        $output = & $check -Method "$($result.Verifier).Run" -Name "$Prefix-$($result.Index)-$($result.Verifier)-retry$attempt"
+        $output = & $check -Method "$type.$method" -Name "$Prefix-$($result.Index)-$($result.Verifier)-retry$attempt"
         if ($LASTEXITCODE -eq 0)
         {
             $status = "exit=$($result.Exit) retry$attempt=0 FLAKY"
