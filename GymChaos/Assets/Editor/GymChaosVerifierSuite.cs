@@ -20,7 +20,7 @@ using UnityEngine;
 /// reloads the script domain, so no tick or play-mode handler of one verifier
 /// survives into the next. Every
 /// verifier starts from a neutral progression save. With
-/// GYMCHAOS_SUITE_RESET_PREFS=1 (CI, regression lanes that back up PlayerPrefs)
+/// GYMCHAOS_SUITE_RESET_PREFS=1 (CI, regression lanes with their own PlayerPrefs)
 /// all PlayerPrefs are cleared first, like a fresh process.
 ///
 /// Logs GYMCHAOS_SUITE_RESULT per verifier, then GYMCHAOS_SUITE_OK passed=n or
