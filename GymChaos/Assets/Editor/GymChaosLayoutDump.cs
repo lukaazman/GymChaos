@@ -194,6 +194,8 @@ public static class GymChaosLayoutDump
         GameObject host = new GameObject("Layout View Camera");
         Camera camera = host.AddComponent<Camera>();
         host.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>().renderPostProcessing = post;
+        // Post views show what the player sees: the game configures its main camera (AA).
+        if (post) camera.tag = "MainCamera";
         camera.fieldOfView = 70f;
         camera.transform.SetPositionAndRotation(position, rotation);
         camera.nearClipPlane = 0.05f;
