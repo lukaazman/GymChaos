@@ -33,7 +33,6 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     private const float CarPathTurnRadius = 3.6f;
     private const float DefaultRearAxle = 1.4f;
     private const float SteerRateDegrees = 160f;
-    // Steering: path tangent plus atan(gain * cross-track error / speed).
     // Speed in the lot and through any bend of the route.
     private const float CarCornerSpeed = 4.5f;
     private const float ReverseSpeed = 2.2f;
