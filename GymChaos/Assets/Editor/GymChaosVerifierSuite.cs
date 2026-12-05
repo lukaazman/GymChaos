@@ -16,7 +16,7 @@ using UnityEngine;
 /// GymChaosPoliceVerifier.Run, "GymChaosClassSessionVerifier.RunClasses" names
 /// a method. Each verifier ends through GymChaosVerifierExit, which hands the
 /// result back here. Between verifiers the Editor leaves play mode, erases the
-/// finished verifier's SessionState keys and, when the verifier quit mid-play,
+/// finished verifier's SessionState keys and every run request and, when the verifier quit mid-play,
 /// reloads the script domain, so no tick or play-mode handler of one verifier
 /// survives into the next. Every
 /// verifier starts from a neutral progression save. With
@@ -89,6 +89,7 @@ public static class GymChaosVerifierSuite
         Debug.Log($"GYMCHAOS_SUITE_RESULT {entry} exit={code} seconds={seconds}");
         SessionState.SetString(ResultsKey, SessionState.GetString(ResultsKey, string.Empty) + $"{entry}={code};");
         EraseVerifierKeys(entry);
+        GymChaosVerifierPrefs.DropRequests(); // before the reload below can re-hook one left set
         SessionState.SetInt(IndexKey, index + 1);
         SessionState.SetString(PhaseKey, Stopping);
         // A verifier that quits mid-play leaves its tick and play-mode handler hooked; one that

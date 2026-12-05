@@ -56,6 +56,22 @@ jobs:
             ${{ runner.os }}-unity-library-regression-
             ${{ runner.os }}-unity-library-
 
+      # Unity on Linux can crash while exiting and hang. Once the suite has
+      # passed, give the editor 3 minutes to quit, then kill its container, so
+      # the classifier gets the crash without waiting for the step timeout.
+      - name: Watch for a hang on Unity exit
+        shell: bash
+        run: |
+          nohup bash -c '
+            passed() { grep -qs GYMCHAOS_SUITE_OK suite-report.log; }
+            while sleep 15; do
+              passed || continue
+              sleep 180
+              passed || continue
+              docker ps -q | xargs -r docker kill
+              while passed; do sleep 15; done
+            done' > /dev/null 2>&1 &
+
       # A verifier, compile or unknown failure fails the job at once. Only a
       # license or crash failure is retried, once: see
       # Tools/ci-classify-unity-failure.sh.
@@ -103,6 +119,11 @@ jobs:
         shell: bash
         run: sleep 60
 
+      - name: Drop the failed run's report
+        if: steps.classify.outputs.infra == 'true'
+        shell: bash
+        run: rm -f suite-report.log
+
       - name: Retry ${{ matrix.shard }} after infrastructure failure
         id: retry
         if: steps.classify.outputs.infra == 'true'
@@ -119,7 +140,7 @@ jobs:
           buildMethod: GymChaosVerifierSuite.Run
           manualExit: true
           versioning: None
-          customParameters: -nographics -GYMCHAOS_SUITE ${{ matrix.suite }} -GYMCHAOS_SUITE_RESET_PREFS 1
+          customParameters: -nographics -GYMCHAOS_SUITE_REPORT /github/workspace/suite-report.log -GYMCHAOS_SUITE ${{ matrix.suite }} -GYMCHAOS_SUITE_RESET_PREFS 1
 
       - name: Fail the job
         if: steps.run.outcome == 'failure' && steps.retry.outcome != 'success'

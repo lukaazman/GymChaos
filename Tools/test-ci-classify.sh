@@ -28,6 +28,21 @@ check unknown unknown false 'Loaded scene\nExiting batchmode with code 1\n'
 check roam-only unknown false 'GYMCHAOS_ROAM_ROUTE_FAILED diag\n'
 check suite-died crash true 'GYMCHAOS_SUITE_START Police 1/2\nGYMCHAOS_SUITE_RESULT Police exit=0 seconds=20\nGYMCHAOS_SUITE_START Visitor 2/2\n'
 check suite-verdict verdict false 'GYMCHAOS_SUITE_RESULT Police exit=1 seconds=20\nGYMCHAOS_SUITE_FAIL failed=Police passed=0\n'
+# A native crash while Unity exits, and the report of that run (no native lines in it).
+check exit-abort crash true 'GYMCHAOS_SUITE_OK passed=7
+malloc_consolidate(): unaligned fastbin chunk detected
+Caught fatal signal - signo:6 code:-6
+'
+check exit-hang crash true 'GYMCHAOS_SUITE_RESULT Police exit=0 seconds=20
+GYMCHAOS_SUITE_OK passed=1
+'
+check abort-verdict verdict false 'GYMCHAOS_SUITE_FAIL failed=Police passed=0
+malloc_consolidate(): unaligned fastbin chunk detected
+Caught fatal signal - signo:6 code:-6
+'
+check abort-marker verdict false 'GYMCHAOS_POLICE_FAILED reason=x
+Caught fatal signal - signo:6 code:-6
+'
 
 # The artifact summary must not carry e-mail addresses.
 printf 'GYMCHAOS_X_FAILED user someone@example.com\n' > "$work/mail.log"
