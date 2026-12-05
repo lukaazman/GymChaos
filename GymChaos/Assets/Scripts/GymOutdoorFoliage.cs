@@ -30,7 +30,7 @@ public static class GymOutdoorFoliage
     public const string RootName = "Outdoor Foliage (Runtime)";
     public const string GroundName = "Outdoor Planting Ground";
     public const string DetailsRootName = "Outdoor Park Details (Runtime)";
-    private const string AssetFolder = "BodyBuilders/outside/foliage/";
+    internal const string AssetFolder = "BodyBuilders/outside/foliage/";
     private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     private const int Seed = 4127;
     private const float Cell = 0.5f;
@@ -1637,7 +1637,9 @@ public static class GymOutdoorFoliage
         if (TintedPlantMaterials.TryGetValue((source, bucket), out Material tinted) && tinted != null)
             return tinted;
         tinted = new Material(source) { name = source.name + " tint " + bucket };
+        tint *= source.name.Contains("bark") ? GymPalette.BarkTint : GymPalette.LeafTint;
         tinted.SetColor(BaseColorId, tint);
+        GymMaterialLibrary.MakeMatte(tinted);
         TintedPlantMaterials[(source, bucket)] = tinted;
         return tinted;
     }
