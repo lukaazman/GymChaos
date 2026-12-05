@@ -695,7 +695,19 @@ public partial class EnemyFighter
                 out Vector3 separationDirection, out float penetrationDepth) ||
                 penetrationDepth <= 0.005f)
             {
-                continue;
+                // Resting against a box leaves the body inside the wider probe
+                // radius: every probe starts overlapped, so nothing is clear.
+                if (!(hit is BoxCollider))
+                {
+                    continue;
+                }
+                separationDirection = Vector3.ProjectOnPlane(
+                    lower - hit.ClosestPoint(lower), Vector3.up);
+                penetrationDepth = GetBodyRadius() - separationDirection.magnitude;
+                if (penetrationDepth <= 0.005f)
+                {
+                    continue;
+                }
             }
 
             Vector3 planarSeparation =

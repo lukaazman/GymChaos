@@ -572,6 +572,10 @@ public partial class EnemyFighter
     private static Bounds cachedFloorBounds;
     private static float nextFloorLookupTime;
 
+    internal bool IsVisitorOnGymFloor =>
+        TryGetRoomBounds(out Bounds floor) &&
+        floor.Contains(new Vector3(VisitorPhysicsPosition.x, floor.center.y, VisitorPhysicsPosition.z));
+
     private bool TryGetRoomBounds(out Bounds bounds)
     {
         if (cachedFloorRenderer == null)
