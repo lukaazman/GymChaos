@@ -938,11 +938,13 @@ public sealed class RuntimeGlbSceneLoader : MonoBehaviour
             return null;
         }
 
+        // Plants are seen small and far: without mipmaps their leaf textures band and sparkle.
+        bool mipmaps = relativePath.StartsWith(GymOutdoorFoliage.AssetFolder, StringComparison.OrdinalIgnoreCase);
         Texture2D result = new Texture2D(
             2,
             2,
             TextureFormat.RGBA32,
-            false,
+            mipmaps,
             false);
         bool decoded;
         using (GymProfiling.GlbTextureDecode.Auto())
@@ -962,7 +964,7 @@ public sealed class RuntimeGlbSceneLoader : MonoBehaviour
             ? $"Runtime GLB embedded texture {textureInfo.index}"
             : image.uri;
         result.wrapMode = TextureWrapMode.Repeat;
-        result.filterMode = FilterMode.Bilinear;
+        result.filterMode = mipmaps ? FilterMode.Trilinear : FilterMode.Bilinear;
         result.anisoLevel = 4;
         return result;
     }
