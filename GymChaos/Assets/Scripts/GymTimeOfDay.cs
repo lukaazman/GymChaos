@@ -75,9 +75,9 @@ public sealed class GymTimeOfDay : MonoBehaviour
     private static readonly Color DayAmbientSky = new Color(0.62f, 0.67f, 0.75f);
     private static readonly Color DayAmbientEquator = new Color(0.58f, 0.59f, 0.59f);
     private static readonly Color DayAmbientGround = new Color(0.3f, 0.28f, 0.25f);
-    private static readonly Color NightAmbientSky = new Color(0.36f, 0.4f, 0.5f);
-    private static readonly Color NightAmbientEquator = new Color(0.32f, 0.34f, 0.39f);
-    private static readonly Color NightAmbientGround = new Color(0.17f, 0.17f, 0.18f);
+    private static readonly Color NightAmbientSky = new Color(0.42f, 0.46f, 0.57f);
+    private static readonly Color NightAmbientEquator = new Color(0.27f, 0.29f, 0.34f);
+    private static readonly Color NightAmbientGround = new Color(0.12f, 0.12f, 0.13f);
     private static readonly Color DayHorizon = new Color(0.6f, 0.71f, 0.84f);
     private static readonly Color DayZenith = new Color(0.2f, 0.37f, 0.64f);
     private static readonly Color NightHorizon = new Color(0.04f, 0.055f, 0.1f);
@@ -427,7 +427,7 @@ public sealed class GymTimeOfDay : MonoBehaviour
         }
         if (moonLight != null)
         {
-            moonLight.intensity = 0.55f * night;
+            moonLight.intensity = 0.75f * night;
             moonLight.color = moonColor;
             moonLight.transform.rotation = Quaternion.LookRotation(
                 (moonPosition - roomCenter).normalized, Vector3.up);

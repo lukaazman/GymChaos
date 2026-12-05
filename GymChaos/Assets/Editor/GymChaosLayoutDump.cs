@@ -159,6 +159,8 @@ public static class GymChaosLayoutDump
                         // GYMCHAOS_LAYOUT_POST=1 adds the same view with the post stack (grade at the saved sliders).
                         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GYMCHAOS_LAYOUT_POST")))
                             CapturePerspective(Path.Combine(directory, $"view-{parts[0]}-post.png"), at, look, true);
+                        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GYMCHAOS_LAYOUT_PAN")))
+                            CapturePan(Path.Combine(directory, "pan"), parts[0], at, F(3), F(4));
                     }
                 }
             }
@@ -187,6 +189,42 @@ public static class GymChaosLayoutDump
         camera.backgroundColor = new Color(1f, 0f, 1f);
         Render(camera, path, 2048, 2048);
         UnityEngine.Object.DestroyImmediate(host);
+    }
+
+    // Edge shimmer check: a slow yaw pan, 8 frames per anti-aliasing option, one camera so TAA keeps history.
+    private static void CapturePan(string directory, string name, Vector3 position, float yaw, float pitch)
+    {
+        Directory.CreateDirectory(directory);
+        for (int option = 0; option <= 4; option++)
+        {
+            GameObject host = new GameObject("Layout Pan Camera") { tag = "MainCamera" };
+            Camera camera = host.AddComponent<Camera>();
+            camera.fieldOfView = 70f;
+            camera.nearClipPlane = 0.05f;
+            camera.farClipPlane = 400f;
+            // After the camera exists, so builds without the per-camera hook configure it too.
+            GymRuntimeSettings.ApplyForVerification(0, option, 1, 2, true);
+            RenderTexture target = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32) { antiAliasing = ((UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset)UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline).msaaSampleCount };
+            camera.targetTexture = target;
+            Texture2D image = new Texture2D(1280, 720, TextureFormat.RGB24, false);
+            for (int frame = -8; frame < 8; frame++)
+            {
+                camera.transform.SetPositionAndRotation(position, Quaternion.Euler(pitch, yaw + frame * 0.15f, 0f));
+                camera.Render();
+                if (frame < 0) continue;
+                RenderTexture.active = target;
+                image.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0);
+                image.Apply();
+                RenderTexture.active = null;
+                File.WriteAllBytes(Path.Combine(directory, $"{name}-aa{option}-{frame}.png"), image.EncodeToPNG());
+            }
+            camera.targetTexture = null;
+            UnityEngine.Object.DestroyImmediate(host);
+            UnityEngine.Object.DestroyImmediate(image);
+            target.Release();
+            UnityEngine.Object.DestroyImmediate(target);
+        }
+        GymRuntimeSettings.ApplyForVerification(0, 2, 1, 2, true);
     }
 
     private static void CapturePerspective(string path, Vector3 position, Quaternion rotation, bool post)
