@@ -23,7 +23,7 @@ $repositoryRoot = Split-Path -Parent $PSScriptRoot
 # PowerShell names are case-insensitive: $ProjectPath is the parameter itself.
 $isMainProject = [string]::IsNullOrWhiteSpace($ProjectPath)
 if ($isMainProject) { $ProjectPath = Join-Path $repositoryRoot 'GymChaos' }
-$projectPath = $ProjectPath
+$projectPath = Convert-Path -LiteralPath $ProjectPath
 $logDirectory = Join-Path $repositoryRoot 'Logs\verify'
 New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
 
@@ -33,11 +33,25 @@ if ([string]::IsNullOrWhiteSpace($Name))
 }
 $logFile = Join-Path $logDirectory "$Name.log"
 
+# PlayerPrefs live in the registry under the product name, shared by every
+# checkout on this machine: a verifier in another worktree rewrote a run's
+# progression save mid-run. Verifier runs get a product name per project path.
+$settingsFile = Join-Path $projectPath 'ProjectSettings\ProjectSettings.asset'
+function Set-ProductSuffix([string]$suffix)
+{
+    $text = [IO.File]::ReadAllText($settingsFile)
+    $new = $text -replace '(?m)^(\s*productName:[^\r\n]*?)-verify-[0-9A-F]{8}', '$1'
+    if ($suffix) { $new = $new -replace '(?m)^(\s*productName:[^\r\n]*)', "`$1$suffix" }
+    # No BOM: Unity parses the YAML header literally.
+    if ($new -cne $text) { [IO.File]::WriteAllText($settingsFile, $new, (New-Object Text.UTF8Encoding($false))) }
+}
+
 # An open Editor locks the project. Compile checks then go through the live Editor;
 # verifiers call EditorApplication.Exit, so they must not run inside the user's Editor.
 $liveEditor = Get-Process Unity -ErrorAction SilentlyContinue |
     Where-Object { $_.MainWindowTitle -like 'GymChaos - *' } | Select-Object -First 1
-if (-not $liveEditor -and -not $SummaryOnly)
+$locked = $false
+if (-not $SummaryOnly)
 {
     # The window title is not always readable (it was empty from this shell),
     # so also treat a held project lock file as an open Editor.
@@ -47,10 +61,14 @@ if (-not $liveEditor -and -not $SummaryOnly)
         try { [IO.File]::Open($lockFile, 'Open', 'ReadWrite', 'None').Close() }
         catch
         {
-            $liveEditor = Get-Process Unity -ErrorAction SilentlyContinue |
-                Where-Object { $_.Path -like '*\Editor\Unity.exe' } | Select-Object -First 1
+            $locked = $true
+            if (-not $liveEditor) { $liveEditor = Get-Process Unity -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -like '*\Editor\Unity.exe' } | Select-Object -First 1 }
         }
     }
+    # A killed run never reached its restore: any later run removes the suffix.
+    # A held lock means another run is using it.
+    if (-not $locked) { Set-ProductSuffix '' }
 }
 if ($liveEditor -and -not $SummaryOnly -and $isMainProject)
 {
@@ -97,9 +115,23 @@ if (-not $SummaryOnly)
 {
     # Hidden window: lanes run from background jobs without a console, so a
     # direct call opened a new console window per run and stole focus.
-    $process = Start-Process -FilePath $UnityExecutable -ArgumentList $arguments `
-        -WindowStyle Hidden -Wait -PassThru
-    $exitCode = $process.ExitCode
+    $isolate = $Method -and $Method -notmatch 'WebGLBuild|BuildScript'
+    if ($isolate)
+    {
+        $hash = [BitConverter]::ToString([Security.Cryptography.MD5]::Create().ComputeHash(
+            [Text.Encoding]::UTF8.GetBytes($projectPath.ToLowerInvariant()))).Replace('-', '').Substring(0, 8)
+        Set-ProductSuffix "-verify-$hash"
+    }
+    try
+    {
+        $process = Start-Process -FilePath $UnityExecutable -ArgumentList $arguments `
+            -WindowStyle Hidden -Wait -PassThru
+        $exitCode = $process.ExitCode
+    }
+    finally
+    {
+        if ($isolate) { Set-ProductSuffix '' }
+    }
 }
 $watch.Stop()
 
