@@ -80,6 +80,7 @@ public sealed class GymChaosPaletteVerifierRunner : MonoBehaviour
         // Let the builders, foliage bake and GLB loads finish.
         float until = Time.realtimeSinceStartup + 25f;
         while ((GameObject.Find(GymOutdoorFoliage.DetailsRootName) == null ||
+                GymOutdoorFoliage.LoadedPlants + GymOutdoorFoliage.FailedPlants < GymOutdoorFoliage.RequestedPlants ||
                 !(GymProteinStoreEnvironment.IsLoaded || GymProteinStoreEnvironment.LoadFailed)) &&
                Time.realtimeSinceStartup < until)
             yield return null;
@@ -87,6 +88,7 @@ public sealed class GymChaosPaletteVerifierRunner : MonoBehaviour
         try
         {
             CheckSurfaces();
+            CheckFoliageMatte();
             CheckEmission();
             GymTimeOfDay time = FindFirstObjectByType<GymTimeOfDay>();
             if (time == null) throw new InvalidOperationException("GymTimeOfDay missing");
@@ -174,6 +176,32 @@ public sealed class GymChaosPaletteVerifierRunner : MonoBehaviour
                 if (material != null) result[material.name.Replace(" (Instance)", "")] = material;
         return result;
     }
+
+    // Leaves and bark scatter light: a specular lobe or sky reflection reads as plastic.
+    private void CheckFoliageMatte()
+    {
+        var materials = new HashSet<Material>();
+        GameObject root = GameObject.Find(GymOutdoorFoliage.RootName);
+        Require(root != null, "foliage root missing");
+        if (root != null)
+            foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
+                foreach (Material material in renderer.sharedMaterials)
+                    // The lawn and its blades keep the sky fill: without it they render black at night.
+                    if (material != null && material.name != "Outdoor park ground") materials.Add(material);
+        string[] shiny = materials
+            .Where(m => !m.IsKeywordEnabled("_SPECULARHIGHLIGHTS_OFF") || !m.IsKeywordEnabled("_ENVIRONMENTREFLECTIONS_OFF"))
+            .Select(m => m.name).Distinct().ToArray();
+        Debug.Log($"GYMCHAOS_PALETTE_FOLIAGE materials={materials.Count} shiny={shiny.Length}");
+        Require(materials.Count > 1 && shiny.Length == 0,
+            "foliage with specular or reflections: " + string.Join(", ", shiny.Take(12)));
+        // Runtime materials only: a build strips their shader variants unless a Resources material asks for them.
+        var kept = new HashSet<string>(Resources.LoadAll<Material>("").Select(VariantKey));
+        string[] stripped = materials.Select(VariantKey).Distinct().Where(key => !kept.Contains(key)).ToArray();
+        Require(stripped.Length == 0, "foliage variants no Resources material keeps in a build: " + string.Join(" ; ", stripped));
+    }
+
+    private static string VariantKey(Material material) =>
+        material.shader.name + " " + string.Join(" ", material.shaderKeywords.OrderBy(k => k, StringComparer.Ordinal));
 
     // ---- emission ----
 

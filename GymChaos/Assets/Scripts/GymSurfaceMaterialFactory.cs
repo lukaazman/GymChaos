@@ -250,9 +250,10 @@ public static class GymSurfaceMaterialFactory
     private static Material Create(
         string name, Color baseColor, GymSurfaceKind kind, Vector2 tiling)
     {
+        // Dry asphalt is rough: any more gloss mirrors the sky at grazing angles and reads navy.
         Material material = GymMaterialLibrary.NewLit(name, Color.white,
-            kind == GymSurfaceKind.Asphalt ? 0.08f : 0.02f,
-            kind == GymSurfaceKind.BathroomTile ? 0.46f : 0.25f);
+            kind == GymSurfaceKind.Asphalt ? 0f : 0.02f,
+            kind == GymSurfaceKind.BathroomTile ? 0.46f : kind == GymSurfaceKind.Asphalt ? 0.05f : 0.25f);
 
         Texture2D texture = new Texture2D(
             TextureSize, TextureSize, TextureFormat.RGBA32, false, false);
@@ -267,7 +268,8 @@ public static class GymSurfaceMaterialFactory
         {
             for (int x = 0; x < TextureSize; x++)
             {
-                float noise = (Hash01(x, y, seed) - 0.5f) * 0.12f;
+                // Asphalt needs coarse aggregate grain: at 0.12 it reads as a flat dark sheet.
+                float noise = (Hash01(x, y, seed) - 0.5f) * (kind == GymSurfaceKind.Asphalt ? 0.34f : 0.12f);
                 float pattern = SurfacePattern(kind, x, y);
                 float value = 1f + noise + pattern;
                 pixels[y * TextureSize + x] = new Color(
