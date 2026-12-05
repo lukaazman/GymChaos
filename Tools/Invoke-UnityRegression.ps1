@@ -5,6 +5,7 @@ param(
         'GymChaosPoliceVerifier', 'GymChaosProteinStoreVerifier', 'GymChaosOutdoorPerimeterVerifier',
         'GymChaosLockerVisitVerifier', 'GymChaosVisitorVerifier', 'GymChaosEnemyBehaviorVerifier',
         'GymChaosVehicleTrafficVerifier', 'GymChaosVehicleDepartureVerifier', 'GymChaosDavieBusVerifier',
+        'GymChaosVehicleManeuverVerifier',
         'GymChaosDoorwayPriorityVerifier', 'GymChaosDeadliftPathVerifier', 'GymChaosMembersCountVerifier',
         'GymChaosVisitorUnstickVerifier', 'GymChaosPlayModeVerifier', 'GymChaosOverhaulVerifier',
         'GymChaosVersionedLooksVerifier', 'GymChaosVisualStyleVerifier', 'GymChaosVisualRebuildVerifier',
