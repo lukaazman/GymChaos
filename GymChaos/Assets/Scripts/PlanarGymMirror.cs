@@ -16,6 +16,7 @@ public sealed class PlanarGymMirror : MonoBehaviour
     private RenderTexture reflectionTexture;
     private Material mirrorMaterial;
     private Renderer[] mirrorRenderers;
+    internal Renderer Surface => mirrorRenderers[0];
     private Vector3 planePoint;
     private Vector3 planeNormal;
     private bool invertCulling;

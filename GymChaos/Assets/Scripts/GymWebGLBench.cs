@@ -72,7 +72,7 @@ public sealed class GymWebGLBench : MonoBehaviour
             : gym;
         // Stand 3.5 m off a mirror, on the gym side of it, and face it.
         PlanarGymMirror mirror = FindFirstObjectByType<PlanarGymMirror>();
-        Vector3 glass = mirror != null ? mirror.GetComponentInChildren<Renderer>().bounds.center : gym;
+        Vector3 glass = mirror != null ? mirror.Surface.bounds.center : gym;
         Vector3 away = Vector3.ProjectOnPlane(gym - glass, Vector3.up);
         away = Mathf.Abs(away.x) > Mathf.Abs(away.z) ? new Vector3(Mathf.Sign(away.x), 0f, 0f) : new Vector3(0f, 0f, Mathf.Sign(away.z));
         Vector3 atMirror = new Vector3(glass.x, gym.y, glass.z) + away * 3.5f;
