@@ -376,15 +376,7 @@ public static class GymRuntimeSettings
 
     public static void ApplyPersistedSettings()
     {
-        // First web visit: start on the lightest settings. Later choices are saved as usual.
-        if (IsWeb && !PlayerPrefs.HasKey(TextureQualityKey))
-        {
-            PlayerPrefs.SetInt(TextureQualityKey, 1);
-            PlayerPrefs.SetInt(PostProcessingKey, 0);
-            PlayerPrefs.SetInt(AntiAliasingKey, 0);
-            PlayerPrefs.SetInt(RenderScaleKey, 0);
-            PlayerPrefs.SetInt(ShadowQualityKey, 0);
-        }
+        if (IsWeb) SeedFirstWebVisit();
         FullScreenMode[] modes =
         {
             FullScreenMode.Windowed,
@@ -414,6 +406,16 @@ public static class GymRuntimeSettings
         brightness = Mathf.Clamp01(PlayerPrefs.GetFloat(BrightnessKey, 0.5f));
         contrast = Mathf.Clamp01(PlayerPrefs.GetFloat(ContrastKey, 0.5f));
         ApplyColorGrade();
+    }
+
+    // First web visit: start on the lightest settings. Later choices are saved as usual.
+    internal static void SeedFirstWebVisit()
+    {
+        if (PlayerPrefs.HasKey(TextureQualityKey)) return;
+        PlayerPrefs.SetInt(TextureQualityKey, 1);
+        PlayerPrefs.SetInt(PostProcessingKey, 0);
+        PlayerPrefs.SetInt(RenderScaleKey, 0);
+        PlayerPrefs.SetInt(ShadowQualityKey, 0);
     }
 
 #if UNITY_EDITOR
@@ -1004,9 +1006,11 @@ public static class GymRuntimeSettings
         for (int i = 0; i < cameras.Length; i++) ConfigureCamera(cameras[i]);
     }
 
-    // SMAA by default on PC; the web build starts with AA off for its frame budget.
-    private static int GetStoredAntiAliasing() =>
-        Mathf.Clamp(PlayerPrefs.GetInt(AntiAliasingKey, IsWeb ? 0 : 2), 0, IsWeb ? MsaaOption - 1 : MsaaOption);
+    // SMAA by default on PC, TAA on the web.
+    private static int GetStoredAntiAliasing() => StoredAntiAliasing(IsWeb);
+
+    internal static int StoredAntiAliasing(bool web) =>
+        Mathf.Clamp(PlayerPrefs.GetInt(AntiAliasingKey, web ? 3 : 2), 0, web ? MsaaOption - 1 : MsaaOption);
 
     // MSAA smooths geometry edges at the source; SMAA on top catches shader edges.
     private static AntialiasingMode ModeForOption(int option) => option switch

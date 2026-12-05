@@ -120,6 +120,8 @@ public static class GymChaosSettingsMatrixVerifier
         bool done = false;
         try
         {
+            // Preference logic only, so it runs before the graphics requirement.
+            if (presetIndex < 0) CheckAntiAliasingDefaults();
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 throw new InvalidOperationException("Settings matrix needs -Graphics.");
             player = UnityEngine.Object.FindFirstObjectByType<PlayerMovement>();
@@ -272,6 +274,33 @@ public static class GymChaosSettingsMatrixVerifier
         }
         if (checkedCount == 0) Failures.Add("no first-person arm textures found");
         Debug.Log($"GYMCHAOS_SETTINGS_MATRIX_ARMS textures={checkedCount}");
+    }
+
+    // A first web visit starts on TAA, PC on SMAA, and a saved choice survives both.
+    private static void CheckAntiAliasingDefaults()
+    {
+        var saved = new (bool has, int value)[PrefKeys.Length];
+        for (int i = 0; i < PrefKeys.Length; i++)
+        {
+            saved[i] = (PlayerPrefs.HasKey(PrefKeys[i]), PlayerPrefs.GetInt(PrefKeys[i]));
+            PlayerPrefs.DeleteKey(PrefKeys[i]);
+        }
+        int pc = GymRuntimeSettings.StoredAntiAliasing(false);
+        GymRuntimeSettings.SeedFirstWebVisit();
+        int web = GymRuntimeSettings.StoredAntiAliasing(true);
+        PlayerPrefs.SetInt("GymChaos.UI.AntiAliasing.v1", 0);
+        GymRuntimeSettings.SeedFirstWebVisit();
+        int kept = GymRuntimeSettings.StoredAntiAliasing(true);
+        for (int i = 0; i < PrefKeys.Length; i++)
+        {
+            if (saved[i].has) PlayerPrefs.SetInt(PrefKeys[i], saved[i].value);
+            else PlayerPrefs.DeleteKey(PrefKeys[i]);
+        }
+        string result = $"webFirstVisit={web} webSavedOff={kept} pc={pc}";
+        Debug.Log($"GYMCHAOS_SETTINGS_MATRIX_AA_DEFAULTS {result}");
+        if (web != 3 || kept != 0 || pc != 2)
+            throw new InvalidOperationException(
+                $"GYMCHAOS_SETTINGS_MATRIX_FAIL anti-aliasing defaults {result}, expected 3 (TAA), 0, 2 (SMAA)");
     }
 
     // MSAA 4X (with SMAA) has to smooth geometry edges against AA off at the
