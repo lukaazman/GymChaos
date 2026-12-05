@@ -20,6 +20,31 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     private const float ArnoldHummerTargetLength = 4.0f * S * GymOutdoorBuilder.CarSizeBoost;
     private const float CloudTargetLength = 2.8f * S;
     private const float TurnSpeed = 5f;
+    // Kinematic bicycle model for ground vehicles, referenced to the rear
+    // axle: it rolls without sideways slip, the body yaws only while it
+    // travels, by travel * tan(steer) / wheelbase, so a car never turns
+    // tighter than CarMinTurnRadius and never pivots in place.
+    internal const float Wheelbase = 3.1f;
+    private const float CarMaxSteerDegrees = 42f;
+    private static readonly float CarMinTurnRadius =
+        Wheelbase / Mathf.Tan(CarMaxSteerDegrees * Mathf.Deg2Rad);
+    // Authored manoeuvre arcs are a little wider than the minimum so the
+    // follower keeps some steering in reserve.
+    private const float CarPathTurnRadius = 3.6f;
+    private const float DefaultRearAxle = 1.4f;
+    private const float SteerRateDegrees = 160f;
+    // Steering: path tangent plus atan(gain * cross-track error / speed).
+    // Speed in the lot and through any bend of the route.
+    private const float CarCornerSpeed = 4.5f;
+    private const float ReverseSpeed = 2.2f;
+    private const float GearChangePause = 0.35f;
+    // Aisle lines of the manoeuvres, measured from the aisle centre toward
+    // the car's own bay row. They were chosen with a swept-body check so that
+    // a 5.6 x 2.5 m body clears the cars standing in every other bay.
+    private const float FarAisleLine = -1f;
+    private const float ReverseEntryLine = -1f;
+    private const float BackOutLine = -2.5f;
+    private const float ForwardExitTurnLine = 2f;
     private const float MaxGroundRouteDeltaTime = 0.05f;
     private const float MaxGroundRouteStep = 0.4f;
     // Ground routes run this far above the asphalt top; the visual body is
@@ -58,6 +83,12 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     private string currentRouteClearanceSource = "none";
 #endif
     private int hornPlayCount;
+    private float rearAxle = DefaultRearAxle;
+    private float steerDegrees;
+    private GymVehicleWheelSpinner wheelSpinner;
+    // Direction the body is moving in: its nose, or its tail while reversing.
+    private Vector3 travelDirection = Vector3.forward;
+    private bool drivingReverse;
     private int trafficOrder;
     private readonly RaycastHit[] roadHits = new RaycastHit[48];
     private readonly Collider[] nearPeople = new Collider[48];
@@ -74,6 +105,8 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     private Vector3 departureRoadTurnPoint;
     private Vector3 departureJunctionPoint;
     private Vector3 busDepartureApproachPoint;
+    // Some bays are entered in reverse (nose to the aisle); the rest nose-in.
+    private bool parksReversed;
     private Coroutine driveRoutine;
     private Transform riderAnchor;
     private EnemyFighter pendingRider;
@@ -148,12 +181,9 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             {
                 continue;
             }
-            Vector3 forward = Vector3.ProjectOnPlane(car.forward, Vector3.up);
-            if (forward.sqrMagnitude < 0.01f)
-            {
-                return true;
-            }
-            forward.Normalize();
+            // A forced (verification) arrival is not moving: use its nose.
+            Vector3 forward = other.IsDriving ? other.travelDirection
+                : Vector3.ProjectOnPlane(car.forward, Vector3.up).normalized;
             float ahead = Vector3.Dot(toPedestrian, forward);
             float lateral = Mathf.Abs(Vector3.Dot(
                 toPedestrian, Vector3.Cross(Vector3.up, forward)));
@@ -299,8 +329,9 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             return body != null ? body.bounds : default;
         }
     }
-    public Vector3 ParkedForwardForVerification =>
-        parkingPoint.z >= aislePoint.z ? Vector3.forward : Vector3.back;
+    public Vector3 ParkedForwardForVerification => ParkedRotation * Vector3.forward;
+    public static float MinimumTurnRadiusForVerification => CarMinTurnRadius;
+    public string ParkingManeuverForVerification => parksReversed ? "reverse" : "forward";
 #endif
 
     public static GymVisitorVehicle Create(
@@ -497,7 +528,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             return;
         }
         if (driveRoutine != null) StopCoroutine(driveRoutine);
-        followingBusPath = false;
+        followingAuthoredPath = false;
         gameObject.SetActive(true);
         if (IsBus)
         {
@@ -516,7 +547,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
 
     private void BeginDriveIn(Action onParked)
     {
-        followingBusPath = false;
+        followingAuthoredPath = false;
         waitingForRuntimeVisual = false;
         waitingForBusTurnaround = false;
         HasCompletedDeparture = false;
@@ -532,16 +563,18 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             driveRoutine = StartCoroutine(DriveCloudRoute(true, onParked));
             return;
         }
-        Vector3[] route = IsBus && UsesRoadsideBusRoute
-            ? CreateDavieBusArrivalRoute()
-            : new[] { roadPoint, roadTurnPoint, junctionPoint, aislePoint, parkingPoint };
-        driveRoutine = StartCoroutine(DriveRoute(route, true, onParked, 0f, IsBus));
+        rearAxle = MeasureRearAxle(transform);
+        List<Vector3>[] legs = UsesRoadsideBusRoute
+            ? new[] { BuildFilletedPath(CreateDavieBusArrivalRoute(), BusCornerFillet) }
+            : CreateArrivalLegs(transform.position, roadTurnPoint, junctionPoint,
+                aislePoint, parkingPoint, parksReversed, rearAxle);
+        driveRoutine = StartCoroutine(DriveRoute(legs, false, true, onParked));
     }
 
     public void DriveOut(Action onGone)
     {
         if (driveRoutine != null) StopCoroutine(driveRoutine);
-        followingBusPath = false;
+        followingAuthoredPath = false;
         gameObject.SetActive(true);
         if (IsBus)
         {
@@ -560,7 +593,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
 
     private void BeginDriveOut(Action onGone)
     {
-        followingBusPath = false;
+        followingAuthoredPath = false;
         waitingForRuntimeVisual = false;
         waitingForBusTurnaround = false;
         IsParked = false;
@@ -584,14 +617,14 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             }
             return;
         }
-        Vector3[] route = new[] {
-            UsesRoadsideBusRoute ? parkingPoint : aislePoint,
-            UsesRoadsideBusRoute ? busDepartureApproachPoint : departureJunctionPoint,
-            departureRoadTurnPoint,
-            departureRoadPoint };
+        rearAxle = MeasureRearAxle(transform);
+        List<Vector3>[] legs = CreateDepartureLegs(
+            transform.position, transform.forward, parkingPoint, aislePoint,
+            departureJunctionPoint, departureRoadTurnPoint, departureRoadPoint,
+            parksReversed, rearAxle, out bool backOut);
         int queueRank = CountOutgoingTraffic();
         float releaseDelay = queueRank * 1.6f;
-        driveRoutine = StartCoroutine(DriveRoute(route, false, onGone, releaseDelay));
+        driveRoutine = StartCoroutine(DriveRoute(legs, backOut, false, onGone, releaseDelay));
         Debug.Log($"GYMCHAOS_VEHICLE_DEPARTURE_QUEUED identity={identity} " +
             $"rank={queueRank} delay={releaseDelay:F1}", this);
     }
@@ -624,10 +657,10 @@ public sealed class GymVisitorVehicle : MonoBehaviour
 
     private void BeginDavieBusDriveOut(Action onGone)
     {
-        Vector3[] route = CreateDavieBusDepartureRoute();
+        List<Vector3>[] legs = { BuildFilletedPath(CreateDavieBusDepartureRoute(), BusCornerFillet) };
         int queueRank = CountOutgoingTraffic();
         float releaseDelay = queueRank * 1.6f;
-        driveRoutine = StartCoroutine(DriveRoute(route, false, onGone, releaseDelay, true));
+        driveRoutine = StartCoroutine(DriveRoute(legs, false, false, onGone, releaseDelay));
         Debug.Log(
             $"GYMCHAOS_DAVIE_BUS_DEPARTURE_QUEUED rank={queueRank} " +
             $"delay={releaseDelay:F1} uTurn=clearance-gated",
@@ -701,45 +734,48 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     private const float BusExitTurnLead = 3.5f * S;
     private const float BusExitTurnRise = 7f * S;
 
-    // Bus path following: the body always moves along its nose and yaws at a
-    // speed-limited rate (v / minimum turn radius), so it turns while it
-    // drives instead of sliding sideways between waypoints.
+    // Path following for every ground vehicle (kinematic bicycle model): the
+    // body moves along its nose, or its tail in reverse, and yaws by at most
+    // the travelled distance / minimum turn radius, so it turns while it
+    // drives instead of pivoting or sliding sideways between waypoints.
     private const float BusArrivalMinTurnRadius = 6f * S;
     private const float BusDepartureMinTurnRadius = 2.4f * S;
     private const float BusDepartureBaySwing = 1.8f;
     private const float BusCornerFillet = 3f * S;
     private const float BusLookaheadMin = 1.2f * S;
     private const float BusLookaheadPerSpeed = 0.35f * S;
-    private bool followingBusPath;
+    private bool followingAuthoredPath;
 
-    private IEnumerator FollowBusPath(Vector3[] points, bool park, float speed)
+    private IEnumerator FollowPath(
+        List<Vector3> path, bool reverse, bool settle, bool park, float speed)
     {
-        List<Vector3> path = BuildFilletedPath(points, BusCornerFillet);
         float[] lengths = new float[path.Count];
         for (int i = 1; i < path.Count; i++)
         {
             lengths[i] = lengths[i - 1] + Vector3.Distance(path[i - 1], path[i]);
         }
         float total = lengths[path.Count - 1];
-        float reach = park ? 0.15f : 1.25f;
-        float minTurnRadius = park ? BusArrivalMinTurnRadius : BusDepartureMinTurnRadius;
+        float reach = !settle ? 1.25f : UsesRoadsideBusRoute ? 0.15f : 0.001f;
+        float minTurnRadius = !UsesRoadsideBusRoute ? CarMinTurnRadius
+            : park ? BusArrivalMinTurnRadius : BusDepartureMinTurnRadius;
         float progress = 0f;
-        followingBusPath = true;
-        if (park)
-        {
-            // A freshly spawned bus starts aligned with its first leg.
-            Vector3 firstLeg = Vector3.ProjectOnPlane(path[1] - path[0], Vector3.up);
-            if (firstLeg.sqrMagnitude > 0.01f)
-            {
-                transform.rotation = Quaternion.LookRotation(firstLeg, Vector3.up);
-            }
-        }
+        followingAuthoredPath = true;
+        drivingReverse = reverse;
         while (total - progress > reach)
         {
             if (RaceSkip)
             {
-                progress = total;
-                if (!park) transform.position = path[path.Count - 1];
+                // Race: the car finishes its route unseen.
+                Vector3 last = path[path.Count - 1];
+                Vector3 leg = Vector3.ProjectOnPlane(last - path[path.Count - 2], Vector3.up);
+                if (leg.sqrMagnitude > 0.0001f)
+                {
+                    leg.Normalize();
+                    Vector3 facing = reverse ? -leg : leg;
+                    transform.SetPositionAndRotation(
+                        last + facing * (UsesRoadsideBusRoute ? 0f : rearAxle),
+                        Quaternion.LookRotation(facing, Vector3.up));
+                }
                 break;
             }
             int steps = Mathf.Max(1, Mathf.CeilToInt(Time.deltaTime / MaxGroundRouteDeltaTime));
@@ -748,8 +784,8 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             float travelled = 0f;
             for (int step = 0; step < steps && total - progress > reach; step++)
             {
-                travelled += AdvanceBusPathStep(
-                    path, lengths, total, ref progress, park, speed,
+                travelled += AdvancePathStep(
+                    path, lengths, total, ref progress, reverse, settle, speed,
                     minTurnRadius, dt, out clearance);
             }
 #if UNITY_EDITOR
@@ -761,7 +797,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             if (Time.time >= nextRouteStallLogTime && travelled <= 0.0001f && Time.deltaTime > 0f)
             {
                 Debug.Log(
-                    $"GYMCHAOS_VEHICLE_ROUTE_STALL identity={identity} park={park} " +
+                    $"GYMCHAOS_VEHICLE_ROUTE_STALL identity={identity} park={park} reverse={reverse} " +
                     $"position={transform.position} remaining={total - progress:F2} " +
                     $"clearance={clearance:F3} speed={currentDriveSpeed:F2} " +
                     $"blocker={lastTrafficBlocker} source={lastTrafficClearanceSource}", this);
@@ -769,40 +805,67 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             }
             if (engine != null) engine.pitch = Mathf.Lerp(0.72f, 1.15f, currentDriveSpeed / speed);
             UpdateEngineAudibility();
+            if (!UsesRoadsideBusRoute)
+            {
+                if (wheelSpinner == null) wheelSpinner = GetComponent<GymVehicleWheelSpinner>();
+                if (wheelSpinner != null) wheelSpinner.SetSteer(steerDegrees);
+            }
             yield return null;
         }
-        followingBusPath = false;
-        if (park)
+        followingAuthoredPath = false;
+        drivingReverse = false;
+        if (park && UsesRoadsideBusRoute)
         {
             transform.position = path[path.Count - 1];
         }
     }
 
-    private float AdvanceBusPathStep(
+    private float AdvancePathStep(
         List<Vector3> path, float[] lengths, float total, ref float progress,
-        bool park, float speed, float minTurnRadius, float dt, out float clearance)
+        bool reverse, bool settle, float speed, float minTurnRadius, float dt,
+        out float clearance)
     {
-        progress = ProjectOntoPath(path, lengths, transform.position, progress);
+        Vector3 nose = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+        float rear = UsesRoadsideBusRoute ? 0f : rearAxle;
+        Vector3 axle = transform.position - nose * rear;
+        if (UsesRoadsideBusRoute) progress = ProjectOntoPath(path, lengths, axle, progress);
         float remaining = Mathf.Max(0f, total - progress);
-        float lookahead = BusLookaheadMin + currentDriveSpeed * BusLookaheadPerSpeed;
-        Vector3 aim = SamplePath(path, lengths, progress + lookahead);
-        Vector3 forward = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
-        Vector3 toAim = Vector3.ProjectOnPlane(aim - transform.position, Vector3.up);
-        float headingError = toAim.sqrMagnitude > 0.0001f
-            ? Vector3.SignedAngle(forward, toAim, Vector3.up)
+        Vector3 travel = reverse ? -nose : nose;
+        Vector3 desired;
+        bool slowForBend = false;
+        if (UsesRoadsideBusRoute)
+        {
+            // Pure pursuit: the bus routes were tuned against this follower.
+            float lookahead = BusLookaheadMin + currentDriveSpeed * BusLookaheadPerSpeed;
+            desired = SamplePath(path, lengths, progress + lookahead) - transform.position;
+        }
+        else
+        {
+            // The rear axle runs exactly on the authored arcs; tracking them
+            // with a steering controller overshot and wiggled after each bend.
+            Vector3 tangent = PathTangent(path, lengths, progress);
+            desired = tangent;
+            float brakeDistance = currentDriveSpeed * currentDriveSpeed / 12f + 2f;
+            slowForBend = IsInParkingLot(transform.position) || Vector3.Angle(
+                tangent, PathTangent(path, lengths, progress + brakeDistance)) > 15f;
+        }
+        desired = Vector3.ProjectOnPlane(desired, Vector3.up);
+        float headingError = desired.sqrMagnitude > 0.0001f
+            ? Vector3.SignedAngle(travel, desired, Vector3.up)
             : 0f;
-        float maxYaw = currentDriveSpeed / minTurnRadius * Mathf.Rad2Deg * dt;
-        forward = Quaternion.AngleAxis(
-            Mathf.Clamp(headingError, -maxYaw, maxYaw), Vector3.up) * forward;
-        transform.rotation = Quaternion.LookRotation(forward, Vector3.up);
 
-        clearance = TrafficClearance(forward, remaining, out bool pedestrianAhead);
+        clearance = TrafficClearance(travel, remaining, out bool pedestrianAhead);
         float cornerFactor = 1f - 0.6f * Mathf.InverseLerp(10f, 60f, Mathf.Abs(headingError));
         float targetSpeed = speed * cornerFactor;
-        if (park)
+        if (slowForBend)
         {
-            targetSpeed = Mathf.Min(targetSpeed,
-                Mathf.Sqrt(2f * 2.5f * Mathf.Max(0f, remaining - 0.05f)));
+            targetSpeed = Mathf.Min(targetSpeed, CarCornerSpeed);
+        }
+        if (settle)
+        {
+            targetSpeed = Mathf.Min(targetSpeed, UsesRoadsideBusRoute
+                ? Mathf.Sqrt(2f * 2.5f * Mathf.Max(0f, remaining - 0.04f))
+                : Mathf.Sqrt(2f * 2.5f * remaining) + 0.05f);
         }
         targetSpeed = Mathf.Min(targetSpeed,
             Mathf.Sqrt(2f * 7f * Mathf.Max(0f, clearance - 0.5f)));
@@ -812,16 +875,236 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         IsYieldingToPedestrian = pedestrianAhead && clearance < 3f;
         UpdateHorn(IsYieldingToPedestrian);
 
-        float travel = Mathf.Min(
+        float distance = Mathf.Min(
             currentDriveSpeed * dt,
             Mathf.Max(0f, clearance - 0.45f),
             MaxGroundRouteStep);
-        if (park)
+        if (settle)
         {
-            travel = Mathf.Min(travel, remaining);
+            distance = Mathf.Min(distance, remaining);
         }
-        transform.position += forward * travel;
-        return travel;
+        float maxYaw = distance / minTurnRadius * Mathf.Rad2Deg;
+        travel = Quaternion.AngleAxis(
+            Mathf.Clamp(headingError, -maxYaw, maxYaw), Vector3.up) * travel;
+        Vector3 newNose = reverse ? -travel : travel;
+        if (!UsesRoadsideBusRoute)
+        {
+            progress += distance;
+            axle = SamplePath(path, lengths, progress);
+            axle.y = transform.position.y;
+        }
+        else
+        {
+            axle += travel * distance;
+        }
+        Vector3 position = axle + newNose * rear;
+        if (!UsesRoadsideBusRoute && distance > 0.0005f)
+        {
+            // Front wheels show the angle that produces this turn.
+            float yaw = Mathf.Clamp(headingError, -maxYaw, maxYaw) * Mathf.Deg2Rad;
+            float target = Mathf.Atan(Wheelbase * yaw / (reverse ? -distance : distance)) *
+                Mathf.Rad2Deg;
+            steerDegrees = Mathf.MoveTowards(steerDegrees, target, SteerRateDegrees * dt);
+        }
+        transform.SetPositionAndRotation(position, Quaternion.LookRotation(newNose, Vector3.up));
+        travelDirection = travel;
+        return distance;
+    }
+
+    internal static Vector3 PathTangent(List<Vector3> path, float[] lengths, float s) =>
+        Vector3.ProjectOnPlane(
+            SamplePath(path, lengths, s + 0.2f) - SamplePath(path, lengths, s - 0.2f),
+            Vector3.up).normalized;
+
+    internal static bool IsInParkingLot(Vector3 position)
+    {
+        Bounds lot = GymOutdoorBuilder.ParkingBounds;
+        return Mathf.Abs(position.x - lot.center.x) <= lot.extents.x + 1f &&
+            Mathf.Abs(position.z - lot.center.z) <= lot.extents.z + 1f;
+    }
+
+    // Distance from the vehicle origin back to its rear axle, read from the
+    // separated wheel nodes of the loaded model.
+    internal static float MeasureRearAxle(Transform vehicle)
+    {
+        float sum = 0f;
+        int count = 0;
+        foreach (Transform node in vehicle.GetComponentsInChildren<Transform>(true))
+        {
+            if (!node.name.StartsWith(GymVehicleWheelSpinner.WheelPrefix, StringComparison.Ordinal) ||
+                node.GetComponent<MeshFilter>() == null) continue;
+            float z = Vector3.Dot(node.position - vehicle.position, vehicle.forward);
+            if (z >= 0f) continue;
+            sum -= z;
+            count++;
+        }
+        return count > 0 ? sum / count : DefaultRearAxle;
+    }
+
+    // Aisle frame of a bay: along runs from the bay's centre line deeper into
+    // the lot, across from the aisle centre toward the bay row.
+    private struct AisleFrame
+    {
+        public Vector3 origin;
+        public Vector3 inward;
+        public Vector3 bay;
+        public Vector3 At(float along, float across) => origin + inward * along + bay * across;
+        public float Across(Vector3 point) => Vector3.Dot(point - origin, bay);
+    }
+
+    private static AisleFrame FrameOf(Vector3 aisle, Vector3 parking, Vector3 junction) =>
+        new AisleFrame
+        {
+            origin = aisle,
+            inward = Vector3.right * Mathf.Sign(aisle.x - junction.x),
+            bay = Vector3.forward * Mathf.Sign(parking.z - aisle.z)
+        };
+
+    // Arrival rear-axle path: down the road and into the aisle, then nose-in
+    // on one arc, or past the bay, stop, and back in on one arc (two legs).
+    internal static List<Vector3>[] CreateArrivalLegs(
+        Vector3 start, Vector3 roadTurn, Vector3 junction, Vector3 aisle,
+        Vector3 parking, bool reversed, float rear)
+    {
+        const float r = CarPathTurnRadius;
+        AisleFrame frame = FrameOf(aisle, parking, junction);
+        float laneAcross = frame.Across(junction);
+        // A bay on the arrival lane's own side needs the far half of the
+        // aisle to swing in.
+        float driveAcross = reversed ? ReverseEntryLine
+            : laneAcross < 0f ? laneAcross : FarAisleLine;
+        float lateral = Vector3.Dot(
+            frame.bay * (driveAcross - laneAcross), Vector3.Cross(Vector3.up, frame.inward));
+        float approach = -r - LaneChangeLength(lateral, r) - 2f;
+        Vector3 heading0 = Vector3.ProjectOnPlane(roadTurn - start, Vector3.up).normalized;
+        List<Vector3> drive = BuildArcPath(new[]
+        {
+            start - heading0 * rear, roadTurn, frame.At(approach, laneAcross)
+        }, r);
+        AppendLaneChange(drive, frame.inward, lateral, r);
+        Vector3 heading = frame.inward;
+        if (!reversed)
+        {
+            drive.Add(frame.At(-r, driveAcross));
+            AppendArc(drive, ref heading, frame.bay, r);
+            drive.Add(parking - frame.bay * rear);
+            return new[] { drive };
+        }
+        drive.Add(frame.At(r, driveAcross));
+        List<Vector3> back = new List<Vector3>(32) { drive[drive.Count - 1] };
+        Vector3 travel = -frame.inward;
+        AppendArc(back, ref travel, frame.bay, r);
+        back.Add(parking + frame.bay * rear);
+        return new[] { drive, back };
+    }
+
+    // Departure: a nose-in car backs straight out across the aisle and pulls
+    // away on one arc; a backed-in car drives out on one arc. It changes into
+    // the outbound lane once it is past the bays. A car that is not in its
+    // bay drives straight off.
+    internal static List<Vector3>[] CreateDepartureLegs(
+        Vector3 position, Vector3 forward, Vector3 parking, Vector3 aisle,
+        Vector3 junction, Vector3 roadTurn, Vector3 road, bool reversed, float rear,
+        out bool backOut)
+    {
+        const float r = CarPathTurnRadius;
+        AisleFrame frame = FrameOf(aisle, parking, junction);
+        Vector3 outward = -frame.inward;
+        Vector3 start = position - Vector3.ProjectOnPlane(forward, Vector3.up).normalized * rear;
+        bool inBay = Vector3.ProjectOnPlane(position - parking, Vector3.up).sqrMagnitude < 0.25f;
+        backOut = inBay && !reversed;
+        List<Vector3> back = null;
+        List<Vector3> drive;
+        if (!inBay)
+        {
+            drive = new List<Vector3>(32) { start, junction };
+        }
+        else
+        {
+            Vector3 heading;
+            if (reversed)
+            {
+                drive = new List<Vector3>(64) { start, frame.At(0f, ForwardExitTurnLine) };
+                heading = -frame.bay;
+            }
+            else
+            {
+                back = new List<Vector3>(2) { start, frame.At(0f, BackOutLine) };
+                drive = new List<Vector3>(64) { back[1] };
+                heading = frame.bay;
+            }
+            AppendArc(drive, ref heading, outward, r);
+            Vector3 end = drive[drive.Count - 1];
+            float toMouth = Vector3.Dot(
+                GymOutdoorBuilder.ParkingBounds.max - end, outward) + 1f;
+            if (toMouth > 0f)
+            {
+                end += outward * toMouth;
+                drive.Add(end);
+            }
+            AppendLaneChange(drive, outward, Vector3.Dot(
+                frame.bay * (frame.Across(junction) - frame.Across(end)),
+                Vector3.Cross(Vector3.up, outward)), r);
+        }
+        List<Vector3> onRoad = BuildArcPath(new[] { drive[drive.Count - 1], roadTurn, road }, r);
+        for (int i = 1; i < onRoad.Count; i++) drive.Add(onRoad[i]);
+        return backOut ? new[] { back, drive } : new[] { drive };
+    }
+
+    // Polyline whose interior corners are rounded by circular arcs.
+    internal static List<Vector3> BuildArcPath(Vector3[] points, float radius)
+    {
+        List<Vector3> path = new List<Vector3>(points.Length * 16) { points[0] };
+        Vector3 heading = Vector3.ProjectOnPlane(points[1] - points[0], Vector3.up).normalized;
+        for (int i = 1; i < points.Length - 1; i++)
+        {
+            Vector3 next = Vector3.ProjectOnPlane(points[i + 1] - points[i], Vector3.up).normalized;
+            float angle = Vector3.Angle(heading, next);
+            if (angle < 1f)
+            {
+                path.Add(points[i]);
+                continue;
+            }
+            path.Add(points[i] - heading * (radius * Mathf.Tan(angle * 0.5f * Mathf.Deg2Rad)));
+            AppendArc(path, ref heading, next, radius);
+        }
+        path.Add(points[points.Length - 1]);
+        return path;
+    }
+
+    // Circular arc of the given radius from the path's end, turning the
+    // heading to toHeading.
+    private static void AppendArc(
+        List<Vector3> path, ref Vector3 heading, Vector3 toHeading, float radius)
+    {
+        float angle = Vector3.SignedAngle(heading, toHeading, Vector3.up);
+        Vector3 start = path[path.Count - 1];
+        Vector3 center = start +
+            Vector3.Cross(Vector3.up, heading) * (radius * Mathf.Sign(angle));
+        int steps = Mathf.Max(2, Mathf.CeilToInt(
+            radius * Mathf.Abs(angle) * Mathf.Deg2Rad / 0.4f));
+        for (int i = 1; i <= steps; i++)
+        {
+            path.Add(center + Quaternion.AngleAxis(
+                angle * i / steps, Vector3.up) * (start - center));
+        }
+        heading = toHeading;
+    }
+
+    // S-curve of two opposite arcs; lateral is to the right of heading.
+    private static float LaneChangeLength(float lateral, float radius) =>
+        Mathf.Abs(lateral) < 0.05f ? 0f
+            : 2f * radius * Mathf.Sin(Mathf.Acos(1f - Mathf.Abs(lateral) / (2f * radius)));
+
+    private static void AppendLaneChange(
+        List<Vector3> path, Vector3 heading, float lateral, float radius)
+    {
+        if (Mathf.Abs(lateral) < 0.05f) return;
+        float angle = Mathf.Acos(1f - Mathf.Abs(lateral) / (2f * radius)) *
+            Mathf.Rad2Deg * Mathf.Sign(lateral);
+        Vector3 current = heading;
+        AppendArc(path, ref current, Quaternion.AngleAxis(angle, Vector3.up) * heading, radius);
+        AppendArc(path, ref current, heading, radius);
     }
 
     // Rounds each interior corner with a quadratic Bezier fillet.
@@ -893,7 +1176,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
 
     // Point at arc length s; beyond the end it extends the final leg so the
     // lookahead keeps the nose aligned while the bus settles.
-    private static Vector3 SamplePath(List<Vector3> path, float[] lengths, float s)
+    internal static Vector3 SamplePath(List<Vector3> path, float[] lengths, float s)
     {
         int last = path.Count - 1;
         if (s >= lengths[last])
@@ -1389,6 +1672,14 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     }
 
     private bool drivingIntoParking;
+    // Still standing in its bay, waiting for its turn to leave.
+    private bool holdingInBay;
+    // Clear aisle needed before backing, and the stop line other cars keep.
+    private const float ReverseClearAlong = 12f;
+    private const float ReverseClearAcross = 20f;
+    private const float ReverserYieldAhead = 12f;
+    private const float ReverserYieldSide = 6f;
+    private const float ReverserStopGap = 7f;
 
     public bool IsPedestrianClearForYield(Vector3 pedestrianPosition)
     {
@@ -1397,7 +1688,8 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             return true;
         }
 
-        Vector3 direction = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
+        Vector3 direction = Vector3.ProjectOnPlane(
+            drivingReverse ? -transform.forward : transform.forward, Vector3.up);
         if (direction.sqrMagnitude < 0.01f)
         {
             return true;
@@ -1449,118 +1741,55 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     }
 
     private IEnumerator DriveRoute(
-        Vector3[] points, bool park, Action done, float releaseDelay = 0f,
-        bool preserveWaypoints = false)
+        List<Vector3>[] legs, bool firstLegReverse, bool park, Action done,
+        float releaseDelay = 0f)
     {
         if (!IsCloud && !activeGroundTraffic.Contains(this))
             activeGroundTraffic.Add(this);
+        if (park && !firstLegReverse && legs[0].Count > 1)
+        {
+            // A freshly spawned vehicle starts aligned with its first leg.
+            Vector3 firstLeg = Vector3.ProjectOnPlane(legs[0][1] - legs[0][0], Vector3.up);
+            if (firstLeg.sqrMagnitude > 0.01f)
+            {
+                transform.rotation = Quaternion.LookRotation(firstLeg, Vector3.up);
+            }
+        }
+        travelDirection = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+        if (firstLegReverse) travelDirection = -travelDirection;
         if (releaseDelay > 0f)
         {
             currentDriveSpeed = 0f;
             SetEngineDriving(false);
+            holdingInBay = true;
             yield return new WaitForSeconds(releaseDelay);
         }
         SetEngineDriving(true);
-        float speed = IsCloud ? CloudSpeed : DriveSpeed;
         currentDriveSpeed = 0f;
-        bool followBusPath = IsBus && UsesRoadsideBusRoute && !IsCloud;
-        if (followBusPath)
+        bool reverse = firstLegReverse;
+        for (int i = 0; i < legs.Length; i++)
         {
-            yield return FollowBusPath(points, park, speed);
-        }
-        for (int i = 0; !followBusPath && i < points.Length; i++)
-        {
-            Vector3 target = points[i];
+            bool lastLeg = i == legs.Length - 1;
 #if UNITY_EDITOR
             currentRouteWaypointIndex = i;
-            currentRouteTarget = target;
+            currentRouteTarget = legs[i][legs[i].Count - 1];
 #endif
-            bool finalPoint = i == points.Length - 1;
-            // The bay-entry leg translates the long bus sideways into the
-            // pull-off. Keep its authored left-facing heading while it
-            // crosses the gate so the 10.4 m body does not swing its nose
-            // into the outer fence; the following parking leg remains
-            // aligned with the same heading.
-            bool holdBusBayHeading = IsBus && park &&
-                UsesRoadsideBusRoute && i == points.Length - 2;
-            if (holdBusBayHeading)
+            bool leavingBay = !park && i == 0;
+            if (!IsCloud && !IsBus && (leavingBay || reverse))
             {
-                transform.rotation = GymRoadsideBusStop.DavieBusRotation;
+                currentDriveSpeed = 0f;
+                holdingInBay = leavingBay;
+                while (!RaceSkip && !IsAisleClear(leavingBay)) yield return null;
             }
-            // A departure endpoint is a road-edge handoff, not a parking precision point. Once the vehicle body reaches this safe margin, the remaining collider length is already beyond the visible route.
-            float reachRadius = finalPoint ? (!park ? 1.25f : 0.2f) :
-                preserveWaypoints ? 0.35f : 0.9f;
-            while ((transform.position - target).sqrMagnitude > reachRadius * reachRadius)
+            holdingInBay = false;
+            yield return FollowPath(
+                legs[i], reverse, park || !lastLeg, park, reverse ? ReverseSpeed : DriveSpeed);
+            if (!lastLeg)
             {
-                if (RaceSkip)
-                {
-                    transform.position = points[points.Length - 1];
-                    break;
-                }
-                int routeStepCount = IsCloud
-                    ? 1
-                    : Mathf.Max(1, Mathf.CeilToInt(Time.deltaTime / MaxGroundRouteDeltaTime));
-                float routeDeltaTime = IsCloud
-                    ? Time.deltaTime
-                    : Time.deltaTime / routeStepCount;
-                float clearance = float.PositiveInfinity;
-                float actualTravel = 0f;
-                float maxSubstepTravel = 0f;
-                for (int routeStep = 0; routeStep < routeStepCount; routeStep++)
-                {
-                    if ((transform.position - target).sqrMagnitude <= reachRadius * reachRadius)
-                    {
-                        break;
-                    }
-                    float substepTravel = AdvanceRouteStep(
-                        target, finalPoint, reachRadius, speed,
-                        holdBusBayHeading, routeDeltaTime, out clearance);
-                    actualTravel += substepTravel;
-                    maxSubstepTravel = Mathf.Max(maxSubstepTravel, substepTravel);
-                }
-                float remaining = Vector3.Distance(transform.position, target);
-                float travel = actualTravel;
-                Vector3 direction = Vector3.ProjectOnPlane(target - transform.position, Vector3.up).normalized;
-                bool pedestrianAhead = IsYieldingToPedestrian;
-#if UNITY_EDITOR
-                currentRouteRemaining = Vector3.Distance(transform.position, target);
-                currentRouteClearance = clearance;
-                currentRouteActualTravel = actualTravel;
-                currentRouteClearanceSource = lastTrafficClearanceSource;
-                if (!IsCloud && Time.realtimeSinceStartup >= nextRouteProgressLogTime)
-                {
-                    GymLog.Diag(
-                        $"GYMCHAOS_VEHICLE_ROUTE_SAMPLE identity={identity} " +
-                        $"waypoint={i}/{points.Length - 1} park={park} " +
-                        $"position={transform.position} target={target} " +
-                        $"remaining={currentRouteRemaining:F3} " +
-                        $"travel={actualTravel:F4} maxSubstep={maxSubstepTravel:F4} speed={currentDriveSpeed:F2} " +
-                        $"dt={Time.deltaTime:F4} substepDt={routeDeltaTime:F4} substeps={routeStepCount} timeScale={Time.timeScale:F2} " +
-                        $"clearance={clearance:F3} " +
-                        $"source={lastTrafficClearanceSource} " +
-                        $"blocker={lastTrafficBlocker}", this);
-                    nextRouteProgressLogTime = Time.realtimeSinceStartup + 2.5f;
-                }
-#endif
-                if (!IsCloud && Time.time >= nextRouteStallLogTime &&
-                    (actualTravel <= 0.0001f ||
-                     (clearance <= 0.001f && remaining > reachRadius)))
-                {
-                    Debug.Log(
-                        $"GYMCHAOS_VEHICLE_ROUTE_STALL identity={identity} " +
-                        $"waypoint={i} park={park} position={transform.position} " +
-                        $"target={target} remaining={remaining:F2} clearance={clearance:F3} " +
-                        $"travel={travel:F4} actualTravel={actualTravel:F4} " +
-                        $"speed={currentDriveSpeed:F2} blocker={lastTrafficBlocker} " +
-                        $"source={lastTrafficClearanceSource} " +
-                        $"pedestrianAhead={pedestrianAhead} direction={direction}", this);
-                    nextRouteStallLogTime = Time.time + 2.5f;
-                }
-                if (engine != null) engine.pitch = Mathf.Lerp(0.72f, 1.15f, currentDriveSpeed / speed);
-                UpdateEngineAudibility();
-                yield return null;
+                currentDriveSpeed = 0f;
+                yield return new WaitForSeconds(GearChangePause);
             }
-            if (finalPoint) transform.position = target;
+            reverse = !reverse;
         }
         if (park && IsBus)
         {
@@ -1733,10 +1962,13 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         {
             return true;
         }
-        // The bus's smoothed route is laid out clear of walls and fences;
-        // while the nose sweeps through a curve it must not brake for a fence
-        // the path turns away from.
-        if (followingBusPath)
+        // Authored routes are laid out clear of walls and fences (the bus and
+        // manoeuvre verifiers check it); while the nose sweeps through a curve
+        // the car must not brake for a fence the path turns away from.
+        // Anything with a body (police car, dropped props) can move onto the
+        // route, so cars still stop for it. The bus keeps ignoring all.
+        if (followingAuthoredPath &&
+            (UsesRoadsideBusRoute || collider.attachedRigidbody == null))
         {
             return true;
         }
@@ -1812,6 +2044,23 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         return agent != null && agent.RequestVehicleYield(this, direction);
     }
 
+    // A car leaving its bay waits for every moving car nearby; a car backing
+    // in already holds its followers, so it waits only for departing ones.
+    private bool IsAisleClear(bool leavingBay)
+    {
+        foreach (GymVisitorVehicle other in activeGroundTraffic)
+        {
+            if (other == null || other == this || !other.IsDriving || other.holdingInBay ||
+                (!leavingBay && other.drivingIntoParking)) continue;
+            // Along the aisle (x) and across it from bay row to bay row (z):
+            // cars from opposite rows meet in the middle.
+            Vector3 offset = other.transform.position - transform.position;
+            if (Mathf.Abs(offset.x) < ReverseClearAlong &&
+                Mathf.Abs(offset.z) < ReverseClearAcross) return false;
+        }
+        return true;
+    }
+
     private float SameDirectionConvoyClearance(
         Vector3 direction, out string blocker)
     {
@@ -1823,6 +2072,12 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             return clearance;
         }
         direction.Normalize();
+        // A car backing into or out of its bay has the right of way; the
+        // cars behind it keep back far enough for its swing.
+        if (drivingReverse)
+        {
+            return clearance;
+        }
         Vector3 right = Vector3.Cross(Vector3.up, direction).normalized;
         for (int i = activeGroundTraffic.Count - 1; i >= 0; i--)
         {
@@ -1833,12 +2088,25 @@ public sealed class GymVisitorVehicle : MonoBehaviour
                 continue;
             }
             if (other == this || !other.IsDriving ||
-                other.drivingIntoParking != drivingIntoParking)
+                (!other.drivingReverse && other.drivingIntoParking != drivingIntoParking))
                 continue;
             Vector3 relative = Vector3.ProjectOnPlane(
                 other.transform.position - transform.position, Vector3.up);
             float ahead = Vector3.Dot(relative, direction);
             float lateral = Mathf.Abs(Vector3.Dot(relative, right));
+            if (other.drivingReverse && ahead > 0.05f && ahead < ReverserYieldAhead &&
+                lateral < ReverserYieldSide)
+            {
+                // Everyone ahead of a backing car stops short of its swing.
+                float stop = Mathf.Max(0f, ahead - ReverserStopGap);
+                if (stop < clearance)
+                {
+                    clearance = stop;
+                    blocker = other.name;
+                }
+                continue;
+            }
+            if (other.drivingIntoParking != drivingIntoParking) continue;
             float otherHalfWidth = other.IsBus ? 1.45f : 1.05f;
             if (ahead <= 0.05f || lateral > ForwardSensorHalfWidth +
                 otherHalfWidth * 0.8f)
@@ -1849,6 +2117,10 @@ public sealed class GymVisitorVehicle : MonoBehaviour
                 4.5f,
                 GetForwardExtent(direction) +
                 other.GetForwardExtent(direction) + 0.45f);
+            if (other.parksReversed && other.drivingIntoParking)
+            {
+                requiredGap += CarPathTurnRadius + 2f;
+            }
             float candidate = Mathf.Max(0f, ahead - requiredGap);
             if (candidate < clearance)
             {
@@ -2018,7 +2290,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
 
     private void OnDisable()
     {
-        followingBusPath = false;
+        followingAuthoredPath = false;
         activeGroundTraffic.Remove(this);
     }
 
@@ -2027,57 +2299,6 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         if (engine != null || horn != null) UpdateVehicleAudioAudibility();
     }
 
-    private float AdvanceRouteStep(
-        Vector3 target, bool finalPoint, float reachRadius, float speed,
-        bool holdBusBayHeading, float routeDeltaTime, out float clearance)
-    {
-        Vector3 direction = target - transform.position;
-        if (!IsCloud)
-        {
-            direction = Vector3.ProjectOnPlane(direction, Vector3.up);
-        }
-        direction.Normalize();
-        float remaining = Vector3.Distance(transform.position, target);
-        if (direction.sqrMagnitude > 0.01f && !holdBusBayHeading)
-        {
-            transform.rotation = Quaternion.Slerp(
-                transform.rotation,
-                Quaternion.LookRotation(direction, Vector3.up),
-                TurnSpeed * routeDeltaTime);
-        }
-        else if (holdBusBayHeading)
-        {
-            transform.rotation = GymRoadsideBusStop.DavieBusRotation;
-        }
-
-        bool pedestrianAhead = false;
-        clearance = IsCloud
-            ? float.PositiveInfinity
-            : TrafficClearance(direction, remaining, out pedestrianAhead);
-        float routeSpeed = finalPoint
-            ? Mathf.Sqrt(2f * 5f * Mathf.Max(0f, remaining - 0.1f))
-            : Mathf.Lerp(4.2f, speed, Mathf.InverseLerp(reachRadius, 5f, remaining));
-        float targetSpeed = IsCloud ? speed : Mathf.Min(speed, routeSpeed);
-        if (!IsCloud)
-        {
-            targetSpeed = Mathf.Min(
-                targetSpeed,
-                Mathf.Sqrt(2f * 7f * Mathf.Max(0f, clearance - 0.5f)));
-        }
-        currentDriveSpeed = Mathf.MoveTowards(
-            currentDriveSpeed, targetSpeed,
-            (targetSpeed < currentDriveSpeed ? 10f : 6.5f) * routeDeltaTime);
-        IsYieldingToPedestrian = !IsCloud && pedestrianAhead && clearance < 3f;
-        UpdateHorn(IsYieldingToPedestrian);
-
-        float travel = Mathf.Min(
-            currentDriveSpeed * routeDeltaTime,
-            Mathf.Max(0f, clearance - 0.45f),
-            IsCloud ? float.PositiveInfinity : MaxGroundRouteStep);
-        Vector3 beforeMove = transform.position;
-        transform.position = Vector3.MoveTowards(transform.position, target, travel);
-        return Vector3.Distance(beforeMove, transform.position);
-    }
     private void UpdateEngineAudibility()
     {
         UpdateVehicleAudioAudibility();
@@ -2142,6 +2363,9 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             0, bayCount - 1);
         float x = GymOutdoorBuilder.GetParkingBayCenterX(column);
         float rowSign = normalizedSlot % 2 == 0 ? -1f : 1f;
+        // One bay per row (slots 1 and 4) is backed into. Those bays never
+        // sit at the lot's west end, where there is no room to swing past.
+        parksReversed = !IsCloud && !IsBus && normalizedSlot % 3 == 1;
         parkingPoint = new Vector3(
             x, floorY, GymOutdoorBuilder.GetParkingStallCenterZ(rowSign));
         aislePoint = new Vector3(x, floorY, parking.center.z);
@@ -2213,7 +2437,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     private Quaternion ParkedRotation => Quaternion.LookRotation(
         IsBus && GymRoadsideBusStop.IsBuilt
             ? GymRoadsideBusStop.DavieBusRotation * Vector3.forward
-            : parkingPoint.z >= aislePoint.z ? Vector3.forward : Vector3.back,
+            : (parkingPoint.z >= aislePoint.z) != parksReversed ? Vector3.forward : Vector3.back,
         Vector3.up);
 
     private void FitVisual(

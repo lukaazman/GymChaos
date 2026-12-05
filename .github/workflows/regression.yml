@@ -33,8 +33,8 @@ jobs:
             suite: Fixer,MembersCount,VersionedLooks,ParodyNames,GymChaosEditModeTestRunner.Run
           - shard: Hits, locker, bus, customize, player build
             suite: EnemyHittable,LockerVisit,DavieBus,PlayerCustomize,GymChaosPlayerScriptCheck.Run
-          - shard: Car cabins, departures, visitors, perimeter
-            suite: VehicleCabin,VehicleDeparture,Visitor,OutdoorPerimeter
+          - shard: Car cabins, manoeuvres, departures, visitors, perimeter
+            suite: VehicleCabin,VehicleManeuver,VehicleDeparture,Visitor,OutdoorPerimeter
           - shard: Doorway, traffic, homeless, play mode
             suite: DoorwayPriority,VehicleTraffic,Homeless,PlayMode
           - shard: Store, enemy AI, death, deadlift, menus, dealer
