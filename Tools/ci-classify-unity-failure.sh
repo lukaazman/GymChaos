@@ -6,8 +6,9 @@
 #   cause=verdict   a verifier verdict (GYMCHAOS_*_FAIL*)       infra=false
 #   cause=compile   a C# compile error (error CS....)           infra=false
 #   cause=license   Unity reports no valid license / activation  infra=true
-#   cause=crash     Unity crashed, wrote no log, or the suite    infra=true
-#                   started but never reported its verdict
+#   cause=crash     Unity crashed, wrote no log, the suite never infra=true
+#                   reported its verdict, or it passed and Unity
+#                   then died or hung on exit
 #   cause=unknown   none of the above                            infra=false
 # Only infra=true is retried; an unknown failure fails the job so it gets read.
 # Writes a short summary (markers, errors, exceptions, license and crash lines,
@@ -20,7 +21,7 @@ summary="${3:-unity-ci-summary.log}"
 
 verdict='GYMCHAOS_[A-Z0-9_]*FAIL'
 license='No valid Unity (Editor )?license|[Ll]icen[sc]e (activation|is not|has expired|could not)|[Aa]ctivation (failed|of the license)|machine binding|LICENSE SYSTEM.*[Ee]rror'
-crash='Crash!!!|Segmentation fault|SIGSEGV|SIGABRT|Aborted \(core dumped\)|Native Crash Reporting|exited with code 13[49]'
+crash='Crash!!!|Segmentation fault|SIGSEGV|SIGABRT|Aborted \(core dumped\)|Native Crash Reporting|exited with code 13[49]|Caught fatal signal|malloc_consolidate|signo:6'
 
 has() { grep -aqE "$1" "$log"; }
 
@@ -36,6 +37,8 @@ elif has "$crash"; then
   cause=crash
 elif has 'GYMCHAOS_SUITE_START' && ! has 'GYMCHAOS_SUITE_(OK|FAIL)'; then
   cause=crash
+elif has 'GYMCHAOS_SUITE_OK'; then
+  cause=crash  # every verifier passed, so the step failed because Unity died or hung on exit.
 else
   cause=unknown
 fi
