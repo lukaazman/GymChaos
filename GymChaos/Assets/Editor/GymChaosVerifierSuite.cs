@@ -14,8 +14,9 @@ using UnityEngine;
 /// "-GYMCHAOS_SUITE a,b" where the CI container does not pass the environment)
 /// lists the entries, comma separated: "Police" means
 /// GymChaosPoliceVerifier.Run, "GymChaosClassSessionVerifier.RunClasses" names
-/// a method. Each verifier ends through GymChaosVerifierExit, which hands the
-/// result back here. Between verifiers the Editor leaves play mode, erases the
+/// a method; a "@120" suffix runs that entry with 120 ms slow frames
+/// (GymChaosVerifierSlowFrames). An entry may repeat. Each verifier ends through
+/// GymChaosVerifierExit, which hands the result back here. Between verifiers the Editor leaves play mode, erases the
 /// finished verifier's SessionState keys and every run request and, when the verifier quit mid-play,
 /// reloads the script domain, so no tick or play-mode handler of one verifier
 /// survives into the next. Every
@@ -89,6 +90,7 @@ public static class GymChaosVerifierSuite
         Debug.Log($"GYMCHAOS_SUITE_RESULT {entry} exit={code} seconds={seconds}");
         SessionState.SetString(ResultsKey, SessionState.GetString(ResultsKey, string.Empty) + $"{entry}={code};");
         EraseVerifierKeys(entry);
+        GymChaosVerifierSlowFrames.SetEntry(0);
         GymChaosVerifierPrefs.DropRequests(); // before the reload below can re-hook one left set
         SessionState.SetInt(IndexKey, index + 1);
         SessionState.SetString(PhaseKey, Stopping);
@@ -146,6 +148,15 @@ public static class GymChaosVerifierSuite
         SessionState.SetString(PhaseKey, Running);
         SessionState.SetFloat(StartedKey, (float)EditorApplication.timeSinceStartup);
         Debug.Log($"GYMCHAOS_SUITE_START {entry} {index + 1}/{queue.Length}");
+        int at = entry.IndexOf('@');
+        int slow = 0;
+        if (at >= 0 && (!int.TryParse(entry.Substring(at + 1), out slow) || slow <= 0))
+        {
+            Debug.LogError($"GYMCHAOS_SUITE_ENTRY_ERROR {entry} bad slow-frame suffix");
+            Complete(1);
+            return;
+        }
+        GymChaosVerifierSlowFrames.SetEntry(slow);
         try
         {
             MethodInfo method = Resolve(entry, out Type _);
@@ -230,6 +241,7 @@ public static class GymChaosVerifierSuite
 
     private static MethodInfo Resolve(string entry, out Type type)
     {
+        entry = entry.Split('@')[0];
         string typeName = entry;
         string methodName = "Run";
         int dot = entry.LastIndexOf('.');
