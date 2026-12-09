@@ -48,10 +48,9 @@ public sealed partial class GymRaceDirector : MonoBehaviour
     public static readonly string[] ModeNames = { "NORMAL", "CHAOS" };
     private RaceMode mode;
     public RaceMode CurrentMode => mode;
-    // The 13 m bus starts behind the back row instead of on it.
-    // Thirteen metres of bus on a grid with 7.2 m rows: at 3.5 m it stood inside
-    // the row behind it (a kart measured 1.18 m inside its body on the grid).
-    private const float BusGridSetback = 8.5f;
+    // Thirteen metres of bus on 7.2 m rows: 3 m clears the kart ahead. Much
+    // further back is past the corner, off the road, where a kart cannot drive.
+    private const float BusGridSetback = 3f;
 
     public static readonly int[] PlaceExperience = { 300, 200, 140, 100, 80, 60 };
     public const int FirstWinBonus = 250;
@@ -762,26 +761,25 @@ public sealed partial class GymRaceDirector : MonoBehaviour
         if (picked) mode = (RaceMode)hud.ChosenDifficulty;
     }
 
-    /// <summary>Grid slot of a racer; the bus stands further back.</summary>
+    /// <summary>
+    /// Grid slot of a racer. In the last row the bus takes the column away from
+    /// the player (it filled the chase view there) and Goku the player's, where
+    /// he stands behind the camera.
+    /// </summary>
     private Pose GridPose(int slot)
     {
         Pose pose = GymRaceTrackLayout.GridSlot(slot);
-        if (!specs[slot].Bus)
+        RacerSpec spec = specs[slot];
+        int playerSlot = specs.FindIndex(other => other.Player);
+        if ((!spec.Bus && !spec.Flyer) || playerSlot < 0)
         {
             return pose;
         }
-        pose.position += pose.rotation * Vector3.back * BusGridSetback;
-        // Thirteen metres of bus in the player's column filled the whole
-        // chase-camera view at the start: keep it in the other grid column.
-        int playerSlot = specs.FindIndex(spec => spec.Player);
-        if (playerSlot >= 0)
-        {
-            float playerX = GymRaceTrackLayout.GridSlot(playerSlot).position.x;
-            float otherX = playerX >= GymRaceTrackLayout.GridRoadCenterX
-                ? GymRaceTrackLayout.GridRoadCenterX - GymRaceTrackLayout.GridLaneOffset
-                : GymRaceTrackLayout.GridRoadCenterX + GymRaceTrackLayout.GridLaneOffset;
-            pose.position = new Vector3(otherX, pose.position.y, pose.position.z);
-        }
+        float center = GymRaceTrackLayout.GridRoadCenterX;
+        float playerSide = GymRaceTrackLayout.GridSlot(playerSlot).position.x - center;
+        float x = center + (spec.Bus ? -playerSide : playerSide);
+        float z = pose.position.z - (spec.Bus ? BusGridSetback : 0f);
+        pose.position = new Vector3(x, pose.position.y, z);
         return pose;
     }
 
