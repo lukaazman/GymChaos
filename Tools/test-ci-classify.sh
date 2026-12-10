@@ -22,6 +22,10 @@ check() { # name expected-cause expected-infra log-text
 check verdict verdict false 'GYMCHAOS_ROAM_ROUTE_FAILED diag\nGYMCHAOS_POLICE_FAILED reason=x\n'
 check compile compile false 'Assets/Scripts/A.cs(3,1): error CS1002: ; expected\n'
 check license license true 'No valid Unity Editor license found. Please activate your license.\n'
+# game-ci's own last words when activation fails.
+check activate license true 'Unclassified error occured while trying to activate license.
+##[error]There was an error while trying to activate the Unity license.
+'
 check crash crash true 'Received signal SIGSEGV\nCrash!!!\n'
 check nolog crash true ''
 check unknown unknown false 'Loaded scene\nExiting batchmode with code 1\n'

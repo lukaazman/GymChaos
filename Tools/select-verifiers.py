@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Prints the stress suite for a list of changed paths (stdin, one per line).
+"""Prints the stress job matrix (JSON) for a list of changed paths (stdin, one per line).
 
-Each selected verifier runs three times in one Unity process: normal, 120 ms
-slow frames, normal. Prints nothing when no changed path maps to a verifier.
+One job per selected verifier, which runs three times in one Unity process:
+normal, 120 ms slow frames, normal. Prints [] when no changed path maps to a
+verifier.
 Only verifiers that CI already runs headless (the shard suites in
 regression.yml, plus "extra" in verifier-map.json) can be selected.
 """
@@ -45,8 +46,15 @@ def select(paths, config, known):
     return ordered[: config["max"]], ordered[config["max"]:]
 
 
-def suite(selected):
-    return ",".join(f"{n},{n}@120,{n}" for n in selected)
+def matrix(selected, config):
+    """One entry per verifier, longest first so it does not start last."""
+    minutes = config["stepMinutes"]
+    entries = []
+    for name in sorted(selected, key=lambda n: -minutes.get(n, minutes["default"])):
+        step = minutes.get(name, minutes["default"])
+        # The job fits the first run, one infrastructure retry and setup.
+        entries.append({"verifier": name, "suite": f"{name},{name}@120,{name}", "step": step, "job": 2 * step + 15})
+    return entries
 
 
 def self_test(config, known):
@@ -61,7 +69,11 @@ def self_test(config, known):
     assert pick(scripts + "GymShared.cs") == config["priority"]
     assert pick("GymChaos/Assets/Editor/GymChaosVerifierSuite.cs") == config["priority"]
     assert pick(scripts + "GymShared.cs", "GymChaos/Assets/Editor/GymChaosEyeBarVerifier.cs")[0] == "EyeBar"
-    assert suite(["Police"]) == "Police,Police@120,Police"
+    rows = matrix(["Police", "ParkedArrival"], config)
+    assert [r["verifier"] for r in rows] == ["ParkedArrival", "Police"]
+    assert rows[1]["suite"] == "Police,Police@120,Police"
+    assert all(r["job"] > 2 * r["step"] and r["job"] <= 360 for r in rows)
+    assert matrix([], config) == []
     assert all(n in known for n in config["priority"])
     print("VERIFIER_SELECT_OK")
 
@@ -75,4 +87,4 @@ if __name__ == "__main__":
         chosen, over = select([line.strip() for line in sys.stdin if line.strip()], settings, available)
         if over:
             print("over the limit, not stressed: " + ",".join(over), file=sys.stderr)
-        print(suite(chosen))
+        print(json.dumps(matrix(chosen, settings)))

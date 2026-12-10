@@ -20,7 +20,7 @@ out="${2:-${GITHUB_OUTPUT:-/dev/stdout}}"
 summary="${3:-unity-ci-summary.log}"
 
 verdict='GYMCHAOS_[A-Z0-9_]*FAIL'
-license='No valid Unity (Editor )?license|[Ll]icen[sc]e (activation|is not|has expired|could not)|[Aa]ctivation (failed|of the license)|machine binding|LICENSE SYSTEM.*[Ee]rror'
+license='No valid Unity (Editor )?license|[Ll]icen[sc]e (activation|is not|has expired|could not)|[Aa]ctivation (failed|of the license)|machine binding|trying to activate (the Unity )?license|LICENSE SYSTEM.*[Ee]rror'
 crash='Crash!!!|Segmentation fault|SIGSEGV|SIGABRT|Aborted \(core dumped\)|Native Crash Reporting|exited with code 13[49]|Caught fatal signal|malloc_consolidate|signo:6'
 
 has() { grep -aqE "$1" "$log"; }

@@ -1,0 +1,141 @@
+name: Unity suite
+
+# One verifier suite in one Unity process, called by regression.yml for each
+# shard and each stressed verifier.
+on:
+  workflow_call:
+    inputs:
+      name:
+        required: true
+        type: string
+      suite:
+        required: true
+        type: string
+      step-minutes:
+        required: true
+        type: number
+      job-minutes:
+        required: true
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.job-minutes }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      # Asset .meta files are in the key: a changed asset set rebuilds the
+      # cache instead of reimporting on top of an ever older Library.
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: GymChaos/Library
+          key: ${{ runner.os }}-unity-library-regression-${{ hashFiles('GymChaos/ProjectSettings/ProjectVersion.txt', 'GymChaos/Packages/packages-lock.json', 'GymChaos/Assets/**/*.meta') }}
+          restore-keys: |
+            ${{ runner.os }}-unity-library-regression-
+            ${{ runner.os }}-unity-library-
+
+      # Unity on Linux can crash while exiting and hang. Once the suite has
+      # passed, give the editor 3 minutes to quit, then kill its container, so
+      # the classifier gets the crash without waiting for the step timeout.
+      - name: Watch for a hang on Unity exit
+        shell: bash
+        run: |
+          nohup bash -c '
+            passed() { grep -qs GYMCHAOS_SUITE_OK suite-report.log; }
+            while sleep 15; do
+              passed || continue
+              sleep 180
+              passed || continue
+              docker ps -q | xargs -r docker kill
+              while passed; do sleep 15; done
+            done' > /dev/null 2>&1 &
+
+      # A verifier, compile or unknown failure fails the job at once. Only a
+      # license or crash failure is retried, once: see
+      # Tools/ci-classify-unity-failure.sh.
+      # A Unity crash can leave the editor hanging instead of exiting; the
+      # step timeout turns that into a failure the classifier sees as a crash.
+      - name: Run ${{ inputs.name }}
+        id: run
+        timeout-minutes: ${{ inputs.step-minutes }}
+        continue-on-error: true
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: GymChaos
+          targetPlatform: StandaloneLinux64
+          buildMethod: GymChaosVerifierSuite.Run
+          manualExit: true
+          versioning: None
+          customParameters: -nographics -GYMCHAOS_SUITE_REPORT /github/workspace/suite-report.log -GYMCHAOS_SUITE ${{ inputs.suite }} -GYMCHAOS_SUITE_RESET_PREFS 1
+
+      - name: Classify failure
+        id: classify
+        if: steps.run.outcome == 'failure'
+        shell: bash
+        run: bash Tools/ci-classify-unity-failure.sh suite-report.log "$GITHUB_OUTPUT" unity-ci-summary.log
+
+      - name: Upload failure summary
+        if: steps.run.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unity-ci-summary-${{ inputs.name }}
+          path: unity-ci-summary.log
+          retention-days: 7
+
+      - name: Stop a hung Unity container
+        if: steps.run.outcome == 'failure'
+        shell: bash
+        run: docker ps -q | xargs -r docker kill
+
+      # A license server refusal is often transient; give it a minute.
+      - name: Wait before license retry
+        if: steps.classify.outputs.cause == 'license'
+        shell: bash
+        run: sleep 60
+
+      # game-ci keeps the container's HOME on the runner. A killed run never
+      # returns its license, and the leftover file makes every re-activation
+      # fail, so the retry drops it with the old report.
+      - name: Drop the failed run's report and license
+        if: steps.classify.outputs.infra == 'true'
+        shell: bash
+        run: |
+          rm -f suite-report.log
+          if [ -d "$RUNNER_TEMP/_github_home" ]; then
+            sudo find "$RUNNER_TEMP/_github_home" -name '*.ulf' -delete
+          fi
+
+      - name: Retry ${{ inputs.name }} after infrastructure failure
+        id: retry
+        if: steps.classify.outputs.infra == 'true'
+        timeout-minutes: ${{ inputs.step-minutes }}
+        continue-on-error: true
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: GymChaos
+          targetPlatform: StandaloneLinux64
+          buildMethod: GymChaosVerifierSuite.Run
+          manualExit: true
+          versioning: None
+          customParameters: -nographics -GYMCHAOS_SUITE_REPORT /github/workspace/suite-report.log -GYMCHAOS_SUITE ${{ inputs.suite }} -GYMCHAOS_SUITE_RESET_PREFS 1
+
+      - name: Fail the job
+        if: steps.run.outcome == 'failure' && steps.retry.outcome != 'success'
+        shell: bash
+        run: exit 1
