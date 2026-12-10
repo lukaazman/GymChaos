@@ -18,8 +18,6 @@ concurrency:
 jobs:
   verify:
     name: ${{ matrix.shard }}
-    runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.stress && 160 || 60 }}
     strategy:
       fail-fast: false
       # Each shard runs its verifiers in one Unity process
@@ -41,148 +39,73 @@ jobs:
             suite: ProteinStore,EnemyBehavior,DeathMarker,DeadliftPath,Dropdown,ParkDealer,VisualRebuild
           - shard: Police, unstick, eye bars, seats, looks
             suite: Overhaul,Police,VisitorUnstick,EyeBar,SeatFit,VisualStyle,VehicleRemake,AppearanceMenu
-          # Pull requests only: the verifiers that Tools/select-verifiers.py maps
-          # the changed files to, each run normal, with 120 ms frames and normal
-          # again, to catch timing flakes that one green pass hides.
-          - shard: PR stress
-            stress: true
+    uses: ./.github/workflows/unity-suite.yml
+    with:
+      name: ${{ matrix.shard }}
+      suite: ${{ matrix.suite }}
+      step-minutes: 25
+      job-minutes: 60
+    secrets: inherit
+
+  # Pull requests only: the verifiers that Tools/select-verifiers.py maps the
+  # changed files to, one job each, so the time budget is per verifier.
+  select:
+    name: Pick PR stress
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
     steps:
+      # The merge commit's first parent is the base; its diff picks the suite.
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          fetch-depth: 2 # HEAD^1 of a pull request's merge commit is its base
+          fetch-depth: 2
 
-      - name: Pick the suite
+      - name: Pick the verifiers
         id: pick
         shell: bash
-        env:
-          STRESS: ${{ matrix.stress }}
-          SHARD_SUITE: ${{ matrix.suite }}
         run: |
-          suite="$SHARD_SUITE"
-          if [ "$STRESS" = true ]; then
-            bash Tools/test-ci-classify.sh
-            python3 Tools/select-verifiers.py --self-test
-            if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-              suite="$(git diff --no-renames --name-only HEAD^1 HEAD | python3 Tools/select-verifiers.py)"
-            fi
+          set -o pipefail
+          bash Tools/test-ci-classify.sh
+          python3 Tools/select-verifiers.py --self-test
+          matrix='[]'
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            matrix="$(git diff --no-renames --name-only HEAD^1 HEAD | python3 Tools/select-verifiers.py)"
           fi
-          echo "suite=$suite" | tee -a "$GITHUB_OUTPUT"
+          echo "matrix=$matrix" | tee -a "$GITHUB_OUTPUT"
 
-      # Asset .meta files are in the key: a changed asset set rebuilds the
-      # cache instead of reimporting on top of an ever older Library.
-      - name: Cache Unity Library
-        if: steps.pick.outputs.suite != ''
-        uses: actions/cache@v4
-        with:
-          path: GymChaos/Library
-          key: ${{ runner.os }}-unity-library-regression-${{ hashFiles('GymChaos/ProjectSettings/ProjectVersion.txt', 'GymChaos/Packages/packages-lock.json', 'GymChaos/Assets/**/*.meta') }}
-          restore-keys: |
-            ${{ runner.os }}-unity-library-regression-
-            ${{ runner.os }}-unity-library-
-
-      # Unity on Linux can crash while exiting and hang. Once the suite has
-      # passed, give the editor 3 minutes to quit, then kill its container, so
-      # the classifier gets the crash without waiting for the step timeout.
-      - name: Watch for a hang on Unity exit
-        if: steps.pick.outputs.suite != ''
-        shell: bash
-        run: |
-          nohup bash -c '
-            passed() { grep -qs GYMCHAOS_SUITE_OK suite-report.log; }
-            while sleep 15; do
-              passed || continue
-              sleep 180
-              passed || continue
-              docker ps -q | xargs -r docker kill
-              while passed; do sleep 15; done
-            done' > /dev/null 2>&1 &
-
-      # A verifier, compile or unknown failure fails the job at once. Only a
-      # license or crash failure is retried, once: see
-      # Tools/ci-classify-unity-failure.sh.
-      # A Unity crash can leave the editor hanging instead of exiting; the
-      # step timeout turns that into a failure the classifier sees as a crash.
-      - name: Run ${{ matrix.shard }}
-        id: run
-        if: steps.pick.outputs.suite != ''
-        timeout-minutes: ${{ matrix.stress && 70 || 25 }}
-        continue-on-error: true
-        uses: game-ci/unity-builder@v4
-        env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        with:
-          projectPath: GymChaos
-          targetPlatform: StandaloneLinux64
-          buildMethod: GymChaosVerifierSuite.Run
-          manualExit: true
-          versioning: None
-          customParameters: -nographics -GYMCHAOS_SUITE_REPORT /github/workspace/suite-report.log -GYMCHAOS_SUITE ${{ steps.pick.outputs.suite }} -GYMCHAOS_SUITE_RESET_PREFS 1
-
-      - name: Classify failure
-        id: classify
-        if: steps.run.outcome == 'failure'
-        shell: bash
-        run: bash Tools/ci-classify-unity-failure.sh suite-report.log "$GITHUB_OUTPUT" unity-ci-summary.log
-
-      - name: Upload failure summary
-        if: steps.run.outcome == 'failure'
-        uses: actions/upload-artifact@v4
-        with:
-          name: unity-ci-summary-${{ matrix.shard }}
-          path: unity-ci-summary.log
-          retention-days: 7
-
-      - name: Stop a hung Unity container
-        if: steps.run.outcome == 'failure'
-        shell: bash
-        run: docker ps -q | xargs -r docker kill
-
-      # A license server refusal is often transient; give it a minute.
-      - name: Wait before license retry
-        if: steps.classify.outputs.cause == 'license'
-        shell: bash
-        run: sleep 60
-
-      - name: Drop the failed run's report
-        if: steps.classify.outputs.infra == 'true'
-        shell: bash
-        run: rm -f suite-report.log
-
-      - name: Retry ${{ matrix.shard }} after infrastructure failure
-        id: retry
-        if: steps.classify.outputs.infra == 'true'
-        timeout-minutes: ${{ matrix.stress && 70 || 25 }}
-        continue-on-error: true
-        uses: game-ci/unity-builder@v4
-        env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        with:
-          projectPath: GymChaos
-          targetPlatform: StandaloneLinux64
-          buildMethod: GymChaosVerifierSuite.Run
-          manualExit: true
-          versioning: None
-          customParameters: -nographics -GYMCHAOS_SUITE_REPORT /github/workspace/suite-report.log -GYMCHAOS_SUITE ${{ steps.pick.outputs.suite }} -GYMCHAOS_SUITE_RESET_PREFS 1
-
-      - name: Fail the job
-        if: steps.run.outcome == 'failure' && steps.retry.outcome != 'success'
-        shell: bash
-        run: exit 1
+  # Each verifier runs normal, with 120 ms frames and normal again, to catch
+  # timing flakes that one green pass hides. max-parallel limits how many
+  # license activations run next to the six shards.
+  stress:
+    name: PR stress (${{ matrix.verifier }})
+    needs: select
+    if: needs.select.outputs.matrix != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.matrix) }}
+    uses: ./.github/workflows/unity-suite.yml
+    with:
+      name: PR stress ${{ matrix.verifier }}
+      suite: ${{ matrix.suite }}
+      step-minutes: ${{ matrix.step }}
+      job-minutes: ${{ matrix.job }}
+    secrets: inherit
 
   # The one check branch protection requires, so shard names can change freely.
-  # It fails unless every shard and the stress run succeeded (not after a
-  # failure, a cancel or a skip).
+  # It fails unless every shard succeeded and the stress matrix succeeded or had
+  # nothing to run.
   gate:
     name: Regression gate
-    needs: verify
+    needs: [verify, select, stress]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Require every shard and the PR stress run
-        if: needs.verify.result != 'success'
+      - name: Require every shard and the PR stress runs
+        if: >-
+          needs.verify.result != 'success' || needs.select.result != 'success' ||
+          (needs.stress.result != 'success' && needs.stress.result != 'skipped')
         run: exit 1

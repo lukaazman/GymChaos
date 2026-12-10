@@ -1,5 +1,6 @@
 {
   "max": 6,
+  "stepMinutes": { "default": 45, "ParkedArrival": 70 },
   "extra": ["ParkedArrival", "RaceTrack", "RaceFlow", "RacePickup", "RaceDifficulty"],
   "priority": ["Visitor", "VehicleDeparture", "DoorwayPriority", "VehicleTraffic", "Police", "PlayMode"],
   "rules": [
@@ -26,7 +27,7 @@
         "GymChaos/Assets/Scripts/GymSceneLookup.cs", "GymChaos/Assets/Scripts/*.asmdef",
         "GymChaos/Assets/Scenes/*", "GymChaos/ProjectSettings/*", "GymChaos/Packages/*",
         "GymChaos/Assets/Editor/GymChaosVerifier[!/]*.cs", "GymChaos/Assets/Editor/GymChaosVerificationSession.cs",
-        ".github/workflows/regression.yml", "Tools/verifier-map.json", "Tools/select-verifiers.py"],
+        ".github/workflows/regression.yml", ".github/workflows/unity-suite.yml", "Tools/verifier-map.json", "Tools/select-verifiers.py"],
       "verifiers": "all" }
   ]
 }
