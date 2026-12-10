@@ -200,7 +200,22 @@ public sealed partial class GymVisitorAgent : MonoBehaviour
 
 	private int doorwayExitRecoveryCount;
 
-	private float workoutApproachStartedAt;
+	// The member that blocked this stall; the last probe may report a wall beside it.
+	private EnemyFighter workoutApproachStallMember;
+
+	// Waypoints before the precise final walk into the station.
+	private Vector3[] workoutApproachRoute;
+
+	private int workoutApproachRouteIndex;
+
+	private bool workoutApproachRouteTried;
+
+	// Passes beside and yields spent on the current station.
+	private int workoutApproachDetours;
+
+	private float workoutYieldUntil;
+
+	private Vector3 workoutYieldTarget;
 
 	private float workoutApproachStalledSeconds;
 
@@ -1296,6 +1311,7 @@ public sealed partial class GymVisitorAgent : MonoBehaviour
 			// authored staging point so the vehicle can finish without a
 			// pedestrian/bumper deadlock; the passenger resumes normally
 			// after the arrival reservation is released.
+			TickHoldForVerification = "arrival-traffic";
 			fighter.StopVisitorMovement();
 			if (Time.time >= nextVehicleArrivalWaitLogTime)
 			{
@@ -1318,6 +1334,7 @@ public sealed partial class GymVisitorAgent : MonoBehaviour
 			!vehicleEntrySpawnPending && needsEntryReservation &&
 			!TryAcquireDoorwayEntrySlot())
 		{
+			TickHoldForVerification = "door-queue-slot";
 			fighter.StopVisitorMovement();
 			return true;
 		}
@@ -1615,6 +1632,35 @@ public sealed partial class GymVisitorAgent : MonoBehaviour
 				CancelWorkoutApproach("station_unavailable");
 				return true;
 			}
+			if (Time.time < workoutYieldUntil)
+			{
+				if (fighter.MoveVisitorTo(workoutYieldTarget, 1.4f, allowOutsideRoom: false))
+				{
+					fighter.StopVisitorMovement();
+				}
+				return true;
+			}
+			if (workoutApproachRoute != null)
+			{
+				Vector3 waypoint = workoutApproachRoute[workoutApproachRouteIndex];
+				// Not allowOutsideRoom: that also lets the probes pass through the
+				// reserved rack, whose physics collisions are ignored.
+				if (fighter.MoveVisitorTo(waypoint, 1.9f, allowOutsideRoom: false))
+				{
+					workoutApproachRouteIndex++;
+					if (workoutApproachRouteIndex >= workoutApproachRoute.Length)
+					{
+						workoutApproachRoute = null;
+					}
+					lastWorkoutApproachDistance = float.PositiveInfinity;
+					workoutApproachStalledSeconds = 0f;
+				}
+				else
+				{
+					TickWorkoutApproachStall(Vector3.ProjectOnPlane(waypoint - ((Component)fighter).transform.position, Vector3.up).magnitude);
+				}
+				return true;
+			}
 			val = Vector3.ProjectOnPlane(travelTarget - ((Component)fighter).transform.position, Vector3.up);
 			float approachDistance = val.magnitude;
 			if (fighter.MoveVisitorTo(travelTarget, 1.9f, allowOutsideRoom: false, ((UnityEngine.Object)(object)pendingStation != (UnityEngine.Object)null && pendingStation.IsSquat) ? pendingStation : null))
@@ -1634,18 +1680,9 @@ public sealed partial class GymVisitorAgent : MonoBehaviour
 				}
 				squatStartPending = true;
 			}
-			else if (approachDistance < lastWorkoutApproachDistance - 0.025f)
-			{
-				lastWorkoutApproachDistance = approachDistance;
-				workoutApproachStalledSeconds = 0f;
-			}
 			else
 			{
-				workoutApproachStalledSeconds += Time.fixedDeltaTime;
-				if ((workoutApproachStalledSeconds > 2.4f || Time.time - workoutApproachStartedAt > 18f) && !TrySwitchToAlternativeSquatStation())
-				{
-					CancelWorkoutApproach("approach_stalled");
-				}
+				TickWorkoutApproachStall(approachDistance);
 			}
 			return true;
 		}

@@ -697,6 +697,8 @@ public static class GymChaosVisitorVerifier
                     {
                         throw new InvalidOperationException(
                             $"Vehicle departure incomplete: walked={walkedToVehicle} " +
+                            string.Concat(Array.ConvertAll(UnityEngine.Object.FindObjectsByType<GymVisitorAgent>(),
+                                a => $"[{a.GetComponent<EnemyFighter>().Identity} {a.State} hold={a.TickHoldForVerification} wait={a.ConnectorWaitForVerification} blocker={a.GetComponent<EnemyFighter>().LastVisitorRouteBlocker} pos={a.transform.position} target={a.TravelTargetForVerification}] ")) +
                             $"connectorWait={completedDepartureAgent?.ConnectorWaitForVerification} " +
                             $"state={completedDepartureAgent?.State} hold={completedDepartureAgent?.TickHoldForVerification} " +
                             $"connectorOwner={GymVisitorAgent.ConnectorOwnerForVerification} " +

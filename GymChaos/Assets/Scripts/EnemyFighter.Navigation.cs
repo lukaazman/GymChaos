@@ -440,6 +440,7 @@ public partial class EnemyFighter
     private static readonly Vector3[] ProbeCandidates = new Vector3[16];
     private static readonly float[] ProbeScores = new float[16];
     private GymExerciseStation equipmentEgressStation;
+    internal GymExerciseStation EquipmentEgressStation => equipmentEgressStation;
     internal void SetEquipmentEgressStation(GymExerciseStation station)
     {
         equipmentEgressStation = station;
