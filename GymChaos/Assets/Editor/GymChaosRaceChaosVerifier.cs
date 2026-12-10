@@ -272,6 +272,13 @@ public static class GymChaosRaceChaosVerifier
 
         // -------------------------------------------------------------- racing
         while (director.CurrentPhase != GymRaceDirector.Phase.Racing) yield return null;
+        // A kart only drives from the road: one that starts beside it stands
+        // there until a rival rams it back on.
+        foreach (GymRaceRacer racer in director.Racers)
+        {
+            float off = GymRaceTrackLayout.SignedDistanceToRoad(racer.Kart.Body.position);
+            Require(racer.Kart.Grounded && off < 0f, $"{racer.DisplayName} starts off the road ({off:F2} m, grounded={racer.Kart.Grounded})");
+        }
         goku.Kart.StartMiniTurbo(0.25f);
         mine.StartMiniTurbo(0.25f);
         yield return null;
