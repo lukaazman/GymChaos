@@ -1,6 +1,6 @@
 """Homeless Hank's stash for the dealer overlay's 3D inspect view.
 
-    "C:/Program Files/Blender Foundation/Blender 4.5/blender.exe" -b --factory-startup \
+    "C:/Program Files (x86)/Steam/steamapps/common/Blender/blender.exe" -b --factory-startup \
         -P Assets/ProteinStore/v2/export_dealer_products.py [-- --no-render]
 
 Five low-poly products after the reference photos, with less on the labels
