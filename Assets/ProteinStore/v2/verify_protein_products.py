@@ -1,6 +1,6 @@
 """Checks the remodelled shop products against their brief.
 
-    "C:/Program Files/Blender Foundation/Blender 4.5/blender.exe" -b --factory-startup \
+    "C:/Program Files (x86)/Steam/steamapps/common/Blender/blender.exe" -b --factory-startup \
         -P Assets/ProteinStore/v2/verify_protein_products.py
 
 Imports the exported GLBs and the label atlas and checks:

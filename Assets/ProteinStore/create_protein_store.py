@@ -1,6 +1,6 @@
 """Build the protein.com low-poly mall storefront for GymChaos.
 
-Run with Blender 4.5+ in background mode:
+Run with Blender 5.3 (Steam) in background mode:
     blender --background --factory-startup --python create_protein_store.py
 
 The script is intentionally self-contained so the asset can be regenerated

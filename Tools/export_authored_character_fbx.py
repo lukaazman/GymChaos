@@ -1246,7 +1246,7 @@ def export_fbx(
         # stack starting every strip at frame 1 can alter the first sampled
         # frame of later clips during FBX serialization.
         # Keep all-bones baking disabled. The generated DEF rig already has
-        # explicit curves for every deform bone; Blender 4.5's force-key
+        # explicit curves for every deform bone; Blender's force-key
         # path can re-evaluate the clean hierarchy through the source
         # control graph and collapse intermediate poses on re-import.
         bake_anim=True,
@@ -1388,9 +1388,9 @@ def run(character_name: str) -> None:
     if actions:
         # Keep the first authored action active while the exporter walks all
         # Action datablocks. This avoids the first exported frame being
-        # evaluated against the final action in Blender 4.5.
+        # evaluated against the final action in Blender.
         assign_action_slot(target, actions[0])
-    # Force a real frame change before FBX's all-actions pass. Blender 4.5
+    # Force a real frame change before FBX's all-actions pass. Blender
     # assigns each Action and then samples its first frame; if the scene is
     # already on frame 1, the dependency graph can keep the previous action's
     # pose for that first sample only.

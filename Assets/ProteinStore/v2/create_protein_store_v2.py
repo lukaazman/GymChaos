@@ -1,6 +1,6 @@
 """protein.com supplement store, v2 (built from scratch).
 
-    "C:/Program Files/Blender Foundation/Blender 4.5/blender.exe" -b --factory-startup \
+    "C:/Program Files (x86)/Steam/steamapps/common/Blender/blender.exe" -b --factory-startup \
         -P Assets/ProteinStore/v2/create_protein_store_v2.py [-- --no-render]
 
 Run make_store_textures.py first. Outputs next to this script:
