@@ -67,10 +67,10 @@ public sealed partial class GymVisitorAgent
 			travelTarget = station.EnemyPosition + approachDirection.normalized * 2.15f;
 		}
 		travelTarget.y = ((Component)fighter).transform.position.y;
-		workoutApproachStartedAt = Time.time;
-		workoutApproachStalledSeconds = 0f;
+		ResetWorkoutApproachTracking();
 		Vector3 val = Vector3.ProjectOnPlane(travelTarget - ((Component)fighter).transform.position, Vector3.up);
 		lastWorkoutApproachDistance = val.magnitude;
+		PlanSquatApproachRoute();
 		state = VisitorState.ApproachingWorkout;
 		fighter.StopVisitorMovement();
 		return true;
@@ -331,11 +331,175 @@ public sealed partial class GymVisitorAgent
 	}
 	private void ResetWorkoutApproachTracking()
 	{
-		workoutApproachStartedAt = 0f;
+		workoutApproachStallMember = null;
+		workoutApproachRoute = null;
+		workoutApproachRouteTried = false;
+		workoutApproachDetours = 0;
+		workoutYieldUntil = 0f;
 		workoutApproachStalledSeconds = 0f;
 		lastWorkoutApproachDistance = float.PositiveInfinity;
 		squatStartPending = false;
 	}
+	// Progress means getting closer to the current target. Only real failed
+	// progress drops the station: a member in the way is passed beside or
+	// waited for, and a static prop is walked around first.
+	private void TickWorkoutApproachStall(float distance)
+	{
+		if (distance < lastWorkoutApproachDistance - 0.025f)
+		{
+			lastWorkoutApproachDistance = distance;
+			workoutApproachStalledSeconds = 0f;
+			workoutApproachStallMember = null;
+			return;
+		}
+		workoutApproachStalledSeconds += Time.fixedDeltaTime;
+		if (fighter.VisitorRouteBlockerFighter != null)
+		{
+			workoutApproachStallMember = fighter.VisitorRouteBlockerFighter;
+		}
+		if (workoutApproachStalledSeconds <= 0.8f)
+		{
+			return;
+		}
+		if (workoutApproachStallMember != null)
+		{
+			EnemyFighter member = workoutApproachStallMember;
+			workoutApproachStallMember = null;
+			if (TryPassBeside(member) || TryYieldTo(member))
+			{
+				lastWorkoutApproachDistance = float.PositiveInfinity;
+				workoutApproachStalledSeconds = 0f;
+				return;
+			}
+		}
+		else if (!workoutApproachRouteTried && pendingStation != null && pendingStation.IsSquat)
+		{
+			workoutApproachRouteTried = true;
+			workoutApproachRoute = BuildIndoorVisitorRoute(SquatMouthPoint(pendingStation));
+			workoutApproachRouteIndex = 0;
+			lastWorkoutApproachDistance = float.PositiveInfinity;
+			workoutApproachStalledSeconds = 0f;
+			Debug.Log($"GYMCHAOS_SQUAT_APPROACH_REROUTE enemy={fighter.Identity} station={pendingStation.EquipmentName} points={workoutApproachRoute.Length} blocker={fighter.LastVisitorRouteBlocker}", this);
+			return;
+		}
+		if (workoutApproachStalledSeconds > 2.4f && !TrySwitchToAlternativeSquatStation())
+		{
+			CancelWorkoutApproach("approach_stalled");
+		}
+	}
+	// A rack is open at the back of the squat pose only: walk in and out there,
+	// never through its sides.
+	private const float SquatMouthDistance = 2.2f;
+	private const int MaxApproachDetours = 4;
+	private const float ApproachYieldSeconds = 1.5f;
+
+	private Vector3 SquatMouthPoint(GymExerciseStation station)
+	{
+		Vector3 back = Vector3.ProjectOnPlane(station.EnemyRotation * Vector3.back, Vector3.up).normalized;
+		Vector3 point = station.EnemyPosition + back * SquatMouthDistance;
+		point.y = fighter.transform.position.y;
+		return point;
+	}
+
+	private void PlanSquatApproachRoute()
+	{
+		if (pendingStation == null || !pendingStation.IsSquat)
+		{
+			return;
+		}
+		GymExerciseStation leaving = fighter.EquipmentEgressStation;
+		workoutApproachRoute = leaving != null && leaving != pendingStation
+			? new[] { SquatMouthPoint(leaving), SquatMouthPoint(pendingStation) }
+			: new[] { SquatMouthPoint(pendingStation) };
+		workoutApproachRouteIndex = 0;
+		lastWorkoutApproachDistance = float.PositiveInfinity;
+	}
+
+	// Room beside the member: step out, walk past, then carry on.
+	private bool TryPassBeside(EnemyFighter member)
+	{
+		// Capped with the yields: stall tracking restarts after each detour.
+		if (workoutApproachDetours >= MaxApproachDetours)
+		{
+			return false;
+		}
+		Vector3 position = fighter.VisitorPhysicsPosition;
+		Vector3 forward = Vector3.ProjectOnPlane(member.VisitorPhysicsPosition - position, Vector3.up);
+		if (forward.sqrMagnitude < 0.01f)
+		{
+			return false;
+		}
+		float reach = forward.magnitude;
+		forward /= reach;
+		float width = EnemyFighter.GetBodyRadiusForIdentity(fighter.Identity) +
+			EnemyFighter.GetBodyRadiusForIdentity(member.Identity) + 0.3f;
+		// A member standing in the rack mouth leaves no room: wait instead.
+		if (pendingStation != null && pendingStation.IsSquat &&
+			GymShared.FlatDistance(SquatMouthPoint(pendingStation), member.VisitorPhysicsPosition) < width)
+		{
+			return false;
+		}
+		for (int side = 1; side >= -1; side -= 2)
+		{
+			Vector3 lateral = Vector3.Cross(Vector3.up, forward) * (side * width);
+			Vector3 beside = position + lateral;
+			Vector3 past = beside + forward * (reach + width);
+			if (!fighter.IsVisitorExternalPathClearFrom(position, lateral, width) ||
+				!fighter.IsVisitorExternalPathClearFrom(beside, past - beside, reach + width))
+			{
+				continue;
+			}
+			var route = new List<Vector3> { beside, past };
+			if (workoutApproachRoute != null)
+			{
+				for (int i = workoutApproachRouteIndex; i < workoutApproachRoute.Length - 1; i++)
+				{
+					// A waypoint the member stands on is already passed.
+					if (GymShared.FlatDistance(workoutApproachRoute[i], member.VisitorPhysicsPosition) > width)
+					{
+						route.Add(workoutApproachRoute[i]);
+					}
+				}
+			}
+			// The last leg always enters through the rack mouth.
+			if (pendingStation != null && pendingStation.IsSquat)
+			{
+				route.Add(SquatMouthPoint(pendingStation));
+			}
+			workoutApproachDetours++;
+			workoutApproachRoute = route.ToArray();
+			workoutApproachRouteIndex = 0;
+			Debug.Log($"GYMCHAOS_SQUAT_APPROACH_PASS_BESIDE enemy={fighter.Identity} member={member.Identity} side={side}", this);
+			return true;
+		}
+		return false;
+	}
+
+	// No room to pass: back off and wait. Between two approaching members the
+	// lower identity keeps its place, so only one of them backs off.
+	private bool TryYieldTo(EnemyFighter member)
+	{
+		if (workoutApproachDetours >= MaxApproachDetours)
+		{
+			return false;
+		}
+		workoutApproachDetours++;
+		workoutYieldUntil = Time.time + ApproachYieldSeconds;
+		GymVisitorAgent other = member.GetComponent<GymVisitorAgent>();
+		bool keepPlace = other != null && other.State == VisitorState.ApproachingWorkout &&
+			fighter.Identity < member.Identity;
+		Vector3 position = fighter.VisitorPhysicsPosition;
+		Vector3 back = Vector3.ProjectOnPlane(position - member.VisitorPhysicsPosition, Vector3.up).normalized * 1.2f;
+		workoutYieldTarget = !keepPlace && fighter.IsVisitorExternalPathClear(back, back.magnitude)
+			? position + back
+			: position;
+		// Enter through the rack mouth again: from the side the straight walk
+		// would cross the rack.
+		PlanSquatApproachRoute();
+		Debug.Log($"GYMCHAOS_SQUAT_APPROACH_YIELD enemy={fighter.Identity} member={member.Identity} keepPlace={keepPlace}", this);
+		return true;
+	}
+
 	private bool TrySwitchToAlternativeSquatStation()
 	{
 		//IL_0049: Unknown result type (might be due to invalid IL or missing references)
@@ -368,10 +532,10 @@ public sealed partial class GymVisitorAgent
 		pendingStation = alternative;
 		travelTarget = alternative.EnemyPosition;
 		travelTarget.y = ((Component)fighter).transform.position.y;
-		workoutApproachStartedAt = Time.time;
-		workoutApproachStalledSeconds = 0f;
+		ResetWorkoutApproachTracking();
 		Vector3 val = Vector3.ProjectOnPlane(travelTarget - ((Component)fighter).transform.position, Vector3.up);
 		lastWorkoutApproachDistance = val.magnitude;
+		PlanSquatApproachRoute();
 		Debug.LogWarning((object)($"GYMCHAOS_SQUAT_STATION_FALLBACK enemy={fighter.Identity} " + "from=" + previousStation.EquipmentName + " to=" + alternative.EquipmentName), (UnityEngine.Object)(object)this);
 		return true;
 	}
