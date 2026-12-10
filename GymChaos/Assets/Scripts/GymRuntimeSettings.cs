@@ -36,7 +36,11 @@ public static class GymRuntimeSettings
     private static float contrast = 0.5f;
     private static Volume gradeVolume;
     private static ColorAdjustments grade;
+    private static Volume neutralVolume;
     private static bool gradeActive;
+    // What every screen camera takes as it renders (ConfigureCamera).
+    private static AntialiasingMode cameraAntiAliasing;
+    private static bool cameraPost = true;
 
     private static float masterVolume = 1f;
     private static float musicVolume = 1f;
@@ -340,17 +344,39 @@ public static class GymRuntimeSettings
         ApplyColorGrade();
     }
 
+    // Cameras made after the options were applied (a new game reloads the scene camera)
+    // take them on their first frame, with no scene search per frame.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void HookCameras()
+    {
+        cameraAntiAliasing = ModeForOption(GetStoredAntiAliasing());
+        cameraPost = PlayerPrefs.GetInt(PostProcessingKey, 1) != 0;
+        ApplyNeutralLook(!cameraPost);
+        RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
+        RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
+    }
+
+    private static void OnBeginCameraRendering(ScriptableRenderContext context, Camera camera)
+    {
+        if (Application.isPlaying) ConfigureCamera(camera);
+    }
+
+    // Screen cameras, and the main camera even while a capture renders it to a texture.
+    // Mirrors, previews and verifier views render to a texture and own their settings.
+    private static void ConfigureCamera(Camera camera)
+    {
+        if (camera == null || camera.cameraType != CameraType.Game
+            || (camera.targetTexture != null && !camera.CompareTag("MainCamera"))) return;
+        UniversalAdditionalCameraData data = camera.GetUniversalAdditionalCameraData();
+        data.antialiasing = cameraAntiAliasing;
+        data.antialiasingQuality = AntialiasingQuality.High;
+        // POST FX off drops the look (volumes, grade), not the AA pass that rides on post.
+        data.renderPostProcessing = cameraPost || cameraAntiAliasing != AntialiasingMode.None;
+    }
+
     public static void ApplyPersistedSettings()
     {
-        // First web visit: start on the lightest settings. Later choices are saved as usual.
-        if (IsWeb && !PlayerPrefs.HasKey(TextureQualityKey))
-        {
-            PlayerPrefs.SetInt(TextureQualityKey, 1);
-            PlayerPrefs.SetInt(PostProcessingKey, 0);
-            PlayerPrefs.SetInt(AntiAliasingKey, 0);
-            PlayerPrefs.SetInt(RenderScaleKey, 0);
-            PlayerPrefs.SetInt(ShadowQualityKey, 0);
-        }
+        if (IsWeb) SeedFirstWebVisit();
         FullScreenMode[] modes =
         {
             FullScreenMode.Windowed,
@@ -370,7 +396,7 @@ public static class GymRuntimeSettings
         ApplyTextureQuality(PlayerPrefs.GetInt(
             TextureQualityKey, QualitySettings.globalTextureMipmapLimit));
         ApplyPostProcessing(PlayerPrefs.GetInt(PostProcessingKey, 1) != 0);
-        ApplyAntiAliasing(PlayerPrefs.GetInt(AntiAliasingKey, GetStoredAntiAliasing()));
+        ApplyAntiAliasing(GetStoredAntiAliasing());
         if (PlayerPrefs.HasKey(RenderScaleKey)) ApplyRenderScale(StoredRenderScaleIndex());
         if (PlayerPrefs.HasKey(ShadowQualityKey)) ApplyShadowQuality(StoredShadowQuality());
         masterVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(MasterVolumeKey, 1f));
@@ -380,6 +406,16 @@ public static class GymRuntimeSettings
         brightness = Mathf.Clamp01(PlayerPrefs.GetFloat(BrightnessKey, 0.5f));
         contrast = Mathf.Clamp01(PlayerPrefs.GetFloat(ContrastKey, 0.5f));
         ApplyColorGrade();
+    }
+
+    // First web visit: start on the lightest settings. Later choices are saved as usual.
+    internal static void SeedFirstWebVisit()
+    {
+        if (PlayerPrefs.HasKey(TextureQualityKey)) return;
+        PlayerPrefs.SetInt(TextureQualityKey, 1);
+        PlayerPrefs.SetInt(PostProcessingKey, 0);
+        PlayerPrefs.SetInt(RenderScaleKey, 0);
+        PlayerPrefs.SetInt(ShadowQualityKey, 0);
     }
 
 #if UNITY_EDITOR
@@ -927,57 +963,70 @@ public static class GymRuntimeSettings
                 volumes[i].enabled = enabled;
             }
         }
-        Camera[] cameras = Object.FindObjectsByType<Camera>(FindObjectsSortMode.None);
-        for (int i = 0; i < cameras.Length; i++)
-        {
-            if (cameras[i] != null && cameras[i].TryGetComponent(out UniversalAdditionalCameraData data))
-            {
-                // One switch for the whole post stack: the grade rides it too,
-                // so a neutral or missing scene volume cannot leave post on by
-                // itself and the toggle always has a visible effect.
-                data.renderPostProcessing = enabled;
-            }
-        }
+        // One switch for the whole look: the grade rides it too, so a neutral
+        // or missing scene volume cannot leave it on and the toggle always shows.
+        cameraPost = enabled;
+        ApplyNeutralLook(!enabled);
+        ConfigureScreenCameras();
     }
 
-    private static int GetStoredAntiAliasing()
+    // A camera that keeps its post pass for the AA still gets the pipeline's default
+    // volume (the scene look): this one outranks it with every effect at neutral.
+    private static void ApplyNeutralLook(bool active)
     {
-        if (PlayerPrefs.HasKey(AntiAliasingKey))
+        if (neutralVolume == null)
         {
-            return Mathf.Clamp(PlayerPrefs.GetInt(AntiAliasingKey), 0, IsWeb ? MsaaOption - 1 : MsaaOption);
+            if (!active) return;
+            neutralVolume = CreateGlobalVolume("Gym Neutral Look Volume", 200f, out VolumeProfile profile);
+            profile.Add<Tonemapping>(true);
+            profile.Add<Bloom>(true);
+            profile.Add<Vignette>(true);
+            profile.Add<ColorAdjustments>(true);
         }
-        Camera[] cameras = Object.FindObjectsByType<Camera>(FindObjectsSortMode.None);
-        for (int i = 0; i < cameras.Length; i++)
-        {
-            if (cameras[i] == null || !cameras[i].TryGetComponent(out UniversalAdditionalCameraData data))
-            {
-                continue;
-            }
-            switch (data.antialiasing)
-            {
-                case AntialiasingMode.FastApproximateAntialiasing: return 1;
-                case AntialiasingMode.SubpixelMorphologicalAntiAliasing: return 2;
-                case AntialiasingMode.TemporalAntiAliasing: return 3;
-                default: return 0;
-            }
-        }
-        return 0;
+        neutralVolume.enabled = active;
     }
+
+    // A volume of its own: it survives scene reloads and runs after the scene's.
+    private static Volume CreateGlobalVolume(string name, float priority, out VolumeProfile profile)
+    {
+        Volume volume = new GameObject(name, typeof(Volume)).GetComponent<Volume>();
+        if (Application.isPlaying) Object.DontDestroyOnLoad(volume.gameObject);
+        volume.isGlobal = true;
+        volume.priority = priority;
+        profile = ScriptableObject.CreateInstance<VolumeProfile>();
+        profile.hideFlags = HideFlags.DontSave;
+        volume.sharedProfile = profile;
+        return volume;
+    }
+
+    // Applied at once to the cameras alive now; later ones take it as they first render.
+    private static void ConfigureScreenCameras()
+    {
+        Camera[] cameras = Object.FindObjectsByType<Camera>(FindObjectsSortMode.None);
+        for (int i = 0; i < cameras.Length; i++) ConfigureCamera(cameras[i]);
+    }
+
+    // SMAA by default on PC, TAA on the web.
+    private static int GetStoredAntiAliasing() => StoredAntiAliasing(IsWeb);
+
+    internal static int StoredAntiAliasing(bool web) =>
+        Mathf.Clamp(PlayerPrefs.GetInt(AntiAliasingKey, web ? 3 : 2), 0, web ? MsaaOption - 1 : MsaaOption);
+
+    // MSAA smooths geometry edges at the source; SMAA on top catches shader edges.
+    private static AntialiasingMode ModeForOption(int option) => option switch
+    {
+        1 => AntialiasingMode.FastApproximateAntialiasing,
+        2 => AntialiasingMode.SubpixelMorphologicalAntiAliasing,
+        3 => AntialiasingMode.TemporalAntiAliasing,
+        MsaaOption => AntialiasingMode.SubpixelMorphologicalAntiAliasing,
+        _ => AntialiasingMode.None
+    };
 
     private static void ApplyAntiAliasing(int value)
     {
         int clamped = Mathf.Clamp(value, 0, IsWeb ? MsaaOption - 1 : MsaaOption);
         PlayerPrefs.SetInt(AntiAliasingKey, clamped);
         PlayerPrefs.Save();
-        // MSAA smooths geometry edges at the source; SMAA on top catches shader edges.
-        AntialiasingMode mode = clamped switch
-        {
-            1 => AntialiasingMode.FastApproximateAntialiasing,
-            2 => AntialiasingMode.SubpixelMorphologicalAntiAliasing,
-            3 => AntialiasingMode.TemporalAntiAliasing,
-            MsaaOption => AntialiasingMode.SubpixelMorphologicalAntiAliasing,
-            _ => AntialiasingMode.None
-        };
         int msaa = clamped == MsaaOption ? 4 : 1;
         UniversalRenderPipelineAsset current = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
         if (current != null && current.msaaSampleCount != msaa)
@@ -985,15 +1034,8 @@ public static class GymRuntimeSettings
             UniversalRenderPipelineAsset asset = RuntimePipeline();
             if (asset != null) asset.msaaSampleCount = msaa;
         }
-        Camera[] cameras = Object.FindObjectsByType<Camera>(FindObjectsSortMode.None);
-        for (int i = 0; i < cameras.Length; i++)
-        {
-            if (cameras[i] != null && cameras[i].TryGetComponent(out UniversalAdditionalCameraData data))
-            {
-                data.antialiasing = mode;
-                data.antialiasingQuality = AntialiasingQuality.High;
-            }
-        }
+        cameraAntiAliasing = ModeForOption(clamped);
+        ConfigureScreenCameras();
     }
 
     // Effects ride AudioListener.volume; the radio ignores it and reads MusicVolume.
@@ -1033,15 +1075,9 @@ public static class GymRuntimeSettings
         // The volume object can be gone while the profile lives on (an edit-mode scene reload).
         if (grade == null || gradeVolume == null)
         {
-            // A volume of its own: it survives scene reloads and runs after the scene's.
-            gradeVolume = new GameObject("Gym Color Grade Volume", typeof(Volume)).GetComponent<Volume>();
-            if (Application.isPlaying) Object.DontDestroyOnLoad(gradeVolume.gameObject);
-            gradeVolume.isGlobal = true;
-            gradeVolume.priority = 100f;
-            VolumeProfile profile = ScriptableObject.CreateInstance<VolumeProfile>();
-            profile.hideFlags = HideFlags.DontSave;
-            grade = profile.Add<ColorAdjustments>(true);
-            gradeVolume.sharedProfile = profile;
+            gradeVolume = CreateGlobalVolume("Gym Color Grade Volume", 100f, out VolumeProfile profile);
+            // Only the values set below override: saturation stays the scene's.
+            grade = profile.Add<ColorAdjustments>();
         }
         // POST FX governs the whole post stack, this grade included: a toggle
         // that left the grade running looked like it did nothing.
@@ -1052,7 +1088,6 @@ public static class GymRuntimeSettings
         GymVisualStyle.Look look = GymVisualStyle.OgLook;
         grade.postExposure.Override(BaseExposure + look.Exposure + Mathf.Lerp(-0.9f, 0.9f, brightness));
         grade.contrast.Override(BaseContrast + Mathf.Lerp(-22f, 22f, contrast));
-        grade.saturation.Override(look.Saturation);
         // Only an off-centre grade needs the camera's post pass: at neutral the
         // POST FX toggle alone decides whether it runs.
         bool active = Mathf.Abs(brightness - 0.5f) > 0.002f || Mathf.Abs(contrast - 0.5f) > 0.002f;
@@ -1072,6 +1107,12 @@ public static class GymRuntimeSettings
         }
         gradeVolume = null;
         grade = null;
+        if (neutralVolume != null)
+        {
+            Object.DestroyImmediate(neutralVolume.sharedProfile);
+            Object.DestroyImmediate(neutralVolume.gameObject);
+        }
+        neutralVolume = null;
     }
 #endif
 }

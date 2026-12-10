@@ -22,20 +22,18 @@ public static partial class GymVisualStyle
         public readonly float ShadowStrength;
         public readonly float Fog;
         public readonly float Exposure;
-        public readonly float Saturation;
 
-        public Look(float ambient, float sun, float shadowStrength, float fog, float exposure, float saturation)
+        public Look(float ambient, float sun, float shadowStrength, float fog, float exposure)
         {
             Ambient = ambient;
             Sun = sun;
             ShadowStrength = shadowStrength;
             Fog = fog;
             Exposure = exposure;
-            Saturation = saturation;
         }
     }
 
-    public static readonly Look OgLook = new Look(1f, 1f, 0.78f, 1f, 0f, 0f);
+    public static readonly Look OgLook = new Look(1f, 1f, 0.78f, 1f, 0f);
 
     // Real people and the anime hero go by parody names in both looks; the
     // enum keeps the real names as internal identifiers only.

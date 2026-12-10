@@ -6,6 +6,8 @@ using System.IO;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 /// <summary>
 /// Needs -Graphics. Renders the player camera (with its post stack, mirrors
@@ -118,6 +120,8 @@ public static class GymChaosSettingsMatrixVerifier
         bool done = false;
         try
         {
+            // Preference logic only, so it runs before the graphics requirement.
+            if (presetIndex < 0) CheckAntiAliasingDefaults();
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 throw new InvalidOperationException("Settings matrix needs -Graphics.");
             player = UnityEngine.Object.FindFirstObjectByType<PlayerMovement>();
@@ -164,7 +168,7 @@ public static class GymChaosSettingsMatrixVerifier
             Directory.CreateDirectory(directory);
             PoseCamera(camera, view);
             Color[] grid = Render(camera, Path.Combine(directory, $"{preset.name}-{view.name}.png"),
-                out float speckRatio);
+                out float speckRatio, out _);
             // The first-person arms idle-bob between captures: views that show them
             // compare only the top rows, and the arms are checked for specks instead.
             bool withArms = view.name.StartsWith("start", StringComparison.Ordinal);
@@ -209,6 +213,9 @@ public static class GymChaosSettingsMatrixVerifier
             }
             done = true;
             CheckArmTextures();
+            CheckAntiAliasingEffect(camera, directory);
+            CheckPostOffLook(camera, directory);
+            CheckLateCamera();
             if (Failures.Count > 0)
                 throw new InvalidOperationException("GYMCHAOS_SETTINGS_MATRIX_FAIL " + string.Join("; ", Failures));
             Debug.Log($"GYMCHAOS_SETTINGS_MATRIX_OK presets={Presets.Length} views={Views.Length}");
@@ -269,6 +276,90 @@ public static class GymChaosSettingsMatrixVerifier
         Debug.Log($"GYMCHAOS_SETTINGS_MATRIX_ARMS textures={checkedCount}");
     }
 
+    // A first web visit starts on TAA, PC on SMAA, and a saved choice survives both.
+    private static void CheckAntiAliasingDefaults()
+    {
+        var saved = new (bool has, int value)[PrefKeys.Length];
+        for (int i = 0; i < PrefKeys.Length; i++)
+        {
+            saved[i] = (PlayerPrefs.HasKey(PrefKeys[i]), PlayerPrefs.GetInt(PrefKeys[i]));
+            PlayerPrefs.DeleteKey(PrefKeys[i]);
+        }
+        int pc = GymRuntimeSettings.StoredAntiAliasing(false);
+        GymRuntimeSettings.SeedFirstWebVisit();
+        int web = GymRuntimeSettings.StoredAntiAliasing(true);
+        PlayerPrefs.SetInt("GymChaos.UI.AntiAliasing.v1", 0);
+        GymRuntimeSettings.SeedFirstWebVisit();
+        int kept = GymRuntimeSettings.StoredAntiAliasing(true);
+        for (int i = 0; i < PrefKeys.Length; i++)
+        {
+            if (saved[i].has) PlayerPrefs.SetInt(PrefKeys[i], saved[i].value);
+            else PlayerPrefs.DeleteKey(PrefKeys[i]);
+        }
+        string result = $"webFirstVisit={web} webSavedOff={kept} pc={pc}";
+        Debug.Log($"GYMCHAOS_SETTINGS_MATRIX_AA_DEFAULTS {result}");
+        if (web != 3 || kept != 0 || pc != 2)
+            throw new InvalidOperationException(
+                $"GYMCHAOS_SETTINGS_MATRIX_FAIL anti-aliasing defaults {result}, expected 3 (TAA), 0, 2 (SMAA)");
+    }
+
+    // MSAA 4X (with SMAA) has to smooth geometry edges against AA off at the
+    // same render scale; ultra and lowest once looked equally jagged.
+    private static void CheckAntiAliasingEffect(Camera camera, string directory)
+    {
+        PoseCamera(camera, Views[3]);
+        GymRuntimeSettings.ApplyForVerification(0, 0, 1, 2, true);
+        Render(camera, Path.Combine(directory, "aaoff-machines.png"), out _, out float off);
+        GymRuntimeSettings.ApplyForVerification(0, 4, 1, 2, true);
+        Render(camera, Path.Combine(directory, "aaon-machines.png"), out _, out float on);
+        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+            "GYMCHAOS_SETTINGS_MATRIX_AA hardEdges off={0:F3} msaa={1:F3}", off, on));
+        if (on > off * 0.85f)
+            Failures.Add($"AA has no visible effect: hard edges {on:F3} with MSAA vs {off:F3} off");
+    }
+
+    // POST FX OFF with a post AA keeps the post pass only for the AA: no tone
+    // mapping, bloom, vignette or grade may come back through it. The code grade
+    // also leaves the scene's saturation alone.
+    private static void CheckPostOffLook(Camera camera, string directory)
+    {
+        PoseCamera(camera, Views[3]);
+        GymRuntimeSettings.ApplyForVerification(0, 0, 1, 2, false);
+        Color[] plain = Render(camera, Path.Combine(directory, "postoff-aaoff.png"), out _, out _);
+        GymRuntimeSettings.ApplyForVerification(0, 2, 1, 2, false);
+        Color[] smaa = Render(camera, Path.Combine(directory, "postoff-smaa.png"), out _, out _);
+        double sum = 0d;
+        for (int c = 0; c < plain.Length; c++)
+            sum += Mathf.Abs(smaa[c].r - plain[c].r) + Mathf.Abs(smaa[c].g - plain[c].g) + Mathf.Abs(smaa[c].b - plain[c].b);
+        double mean = sum / (plain.Length * 3);
+        Debug.Log(string.Format(CultureInfo.InvariantCulture, "GYMCHAOS_SETTINGS_MATRIX_POSTOFF meanDelta={0:F4}", mean));
+        if (mean > 0.01d) Failures.Add($"POST FX off with SMAA changes the look: mean cell delta {mean:F4}");
+        if (GymRuntimeSettings.Grade == null || GymRuntimeSettings.Grade.saturation.overrideState)
+            Failures.Add("the code grade overrides the scene saturation");
+    }
+
+    // A camera made after the options were applied (a new game reloads the
+    // scene camera) takes them on its first frame; SMAA keeps its post pass
+    // with POST FX off.
+    private static void CheckLateCamera()
+    {
+        GymRuntimeSettings.ApplyForVerification(0, 2, 1, 2, false);
+        GameObject host = new GameObject("Settings Matrix Late Camera") { tag = "MainCamera" };
+        Camera late = host.AddComponent<Camera>();
+        late.enabled = false;
+        UniversalAdditionalCameraData data = host.AddComponent<UniversalAdditionalCameraData>();
+        RenderTexture target = new RenderTexture(64, 64, 24);
+        late.targetTexture = target;
+        late.Render();
+        late.targetTexture = null;
+        Debug.Log($"GYMCHAOS_SETTINGS_MATRIX_LATE_CAMERA aa={data.antialiasing} post={data.renderPostProcessing}");
+        if (data.antialiasing != AntialiasingMode.SubpixelMorphologicalAntiAliasing || !data.renderPostProcessing)
+            Failures.Add($"camera created after the menu has aa={data.antialiasing} post={data.renderPostProcessing}, not SMAA with its post pass");
+        UnityEngine.Object.DestroyImmediate(host);
+        target.Release();
+        UnityEngine.Object.DestroyImmediate(target);
+    }
+
     private static void ApplyPreset(int index)
     {
         var preset = Presets[index];
@@ -276,10 +367,13 @@ public static class GymChaosSettingsMatrixVerifier
     }
 
     // Renders the real player camera and returns a GridX x GridY grid of mean sRGB colours.
-    private static Color[] Render(Camera camera, string png, out float speckRatio)
+    private static Color[] Render(Camera camera, string png, out float speckRatio, out float hardEdges)
     {
         int width = Mathf.RoundToInt(Height * camera.aspect);
-        RenderTexture target = new RenderTexture(width, Height, 24, RenderTextureFormat.ARGB32);
+        // The capture target carries the pipeline's MSAA like the screen does;
+        // a single-sample target silently dropped MSAA from every capture.
+        int msaa = GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp ? urp.msaaSampleCount : 1;
+        RenderTexture target = new RenderTexture(width, Height, 24, RenderTextureFormat.ARGB32) { antiAliasing = msaa };
         RenderTexture previousTarget = camera.targetTexture;
         camera.targetTexture = target;
         camera.Render();
@@ -299,6 +393,17 @@ public static class GymChaosSettingsMatrixVerifier
             if (h > 0.1f && h < 0.18f && sat > 0.45f && v > 0.45f) specks++;
         }
         speckRatio = (float)specks / pixels.Length;
+        // Share of strong edges (luma jump over two pixels) taken in one pixel:
+        // an anti-aliased edge spreads its jump over both.
+        int edges = 0, hard = 0;
+        for (int y = 1; y < Height - 1; y++)
+            for (int x = 1; x < width - 1; x++)
+            {
+                int i = y * width + x;
+                CountEdge(pixels[i - 1], pixels[i], pixels[i + 1], ref edges, ref hard);
+                CountEdge(pixels[i - width], pixels[i], pixels[i + width], ref edges, ref hard);
+            }
+        hardEdges = edges == 0 ? 0f : (float)hard / edges;
         Color[] grid = new Color[GridX * GridY];
         int cellW = width / GridX;
         int cellH = Height / GridY;
@@ -320,5 +425,16 @@ public static class GymChaosSettingsMatrixVerifier
         UnityEngine.Object.DestroyImmediate(target);
         return grid;
     }
+
+    private static void CountEdge(Color32 before, Color32 at, Color32 after, ref int edges, ref int hard)
+    {
+        int a = Luma(before), b = Luma(at), c = Luma(after);
+        int total = Mathf.Abs(c - a);
+        if (total <= 64) return;
+        edges++;
+        if (Mathf.Max(Mathf.Abs(b - a), Mathf.Abs(c - b)) * 20 > total * 17) hard++;
+    }
+
+    private static int Luma(Color32 p) => (p.r * 54 + p.g * 183 + p.b * 19) >> 8;
 }
 #endif
