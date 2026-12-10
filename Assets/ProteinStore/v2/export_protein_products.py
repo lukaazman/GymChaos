@@ -1,6 +1,6 @@
 """Single protein.com products for the counter shop's 3D inspect view.
 
-    "C:/Program Files/Blender Foundation/Blender 4.5/blender.exe" -b --factory-startup \
+    "C:/Program Files (x86)/Steam/steamapps/common/Blender/blender.exe" -b --factory-startup \
         -P Assets/ProteinStore/v2/export_protein_products.py [-- --no-render]
 
 Builds every product with create_protein_store_v2.place_product itself, at

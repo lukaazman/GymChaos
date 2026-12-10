@@ -8,7 +8,7 @@ behind the counter.
 
 ```powershell
 python Assets/ProteinStore/v2/make_store_textures.py
-& "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe" -b --factory-startup -P Assets/ProteinStore/v2/create_protein_store_v2.py
+& "C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe" -b --factory-startup -P Assets/ProteinStore/v2/create_protein_store_v2.py
 python Assets/ProteinStore/v2/verify_protein_store_v2.py
 Copy-Item Assets/ProteinStore/v2/protein_store_v2.glb GymChaos/Assets/StreamingAssets/BodyBuilders/outside/protein_store.glb
 ```

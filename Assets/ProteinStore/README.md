@@ -5,10 +5,10 @@ open storefront, sliding entrance/exit, `protein.com` sign, racks, cooler,
 checkout counter, central display island and abstract low-poly products. The v1.4.3 refinement removes every category sign and the interior circular logo, leaving only the storefront protein.com name; the entrance cooler now holds 24 fitted energy cans and the extra fridge holds 12 fitted RTD/can items.
 
 The durable source is [create_protein_store.py](create_protein_store.py). Use
-Blender 4.5 LTS or newer:
+Steam Blender 5.3:
 
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe" --background --factory-startup --python .\create_protein_store.py
+& "C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe" --background --factory-startup --python .\create_protein_store.py
 ```
 
 Outputs:
