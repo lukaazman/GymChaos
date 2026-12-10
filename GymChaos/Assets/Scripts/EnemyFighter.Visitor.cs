@@ -570,7 +570,12 @@ public partial class EnemyFighter
         // turn a direct target vector into a lateral orbit around another
         // visitor. Vehicle traffic already serializes the physical road;
         // visitor capsules still block one another through the probe below.
-        Vector3 visitorSeparation = !allowOutsideRoom
+        // The last walk into a squat rack goes straight through its open side:
+        // the rack is passable to these probes, so a sidestep would cross its
+        // side bars. A blocked straight line stops, and the agent waits.
+        bool rackLane = targetStation != null && targetStation.IsSquat &&
+            !targetStation.IsEnemySquatReleaseActive;
+        Vector3 visitorSeparation = !allowOutsideRoom && !rackLane
             ? GetCharacterSeparation()
             : Vector3.zero;
         if (visitorSeparation.sqrMagnitude > 0.0001f)
@@ -591,7 +596,7 @@ public partial class EnemyFighter
             float absAngle = Mathf.Abs(VisitorMovementProbeAngles[i]);
             float scoreBound = Mathf.Cos(absAngle * Mathf.Deg2Rad) * 5f -
                 absAngle * 0.002f + (routeBiasActive ? 1.15f : 0f);
-            if (scoreBound <= bestScore)
+            if (scoreBound <= bestScore || (rackLane && absAngle > 0f))
             {
                 break;
             }
@@ -1024,7 +1029,10 @@ public partial class EnemyFighter
             {
                 continue;
             }
-            if (targetStation != null && targetStation.ContainsEquipmentCollider(hit))
+            // The cage this visitor is still walking out of stays passable for
+            // it (see IsMovementPathClear); its parts must not block here either.
+            if ((targetStation != null && targetStation.ContainsEquipmentCollider(hit)) ||
+                (equipmentEgressStation != null && equipmentEgressStation.ContainsEquipmentCollider(hit)))
             {
                 continue;
             }

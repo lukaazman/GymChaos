@@ -20,6 +20,18 @@ public static class GymChaosVisitorUnstickVerifier
     private static EnemyFighter autoEndVisitor;
     private static EnemyFighter autoEndMember;
     private static double autoEndStartedAt;
+    // Squat approach stages: walker, its station and the stage deadline.
+    private static int approachStage;
+    private static EnemyFighter approachWalker;
+    private static EnemyFighter approachBlocker;
+    private static GymExerciseStation approachStation;
+    private static GymExerciseStation secondStation;
+    private static GymExerciseStation thirdStation;
+    private static Vector3 approachBlockerSpot;
+    private static double approachStartedAt;
+    private static double blockerReachedAt;
+    private static readonly System.Collections.Generic.List<EnemyFighter> approachCandidates =
+        new System.Collections.Generic.List<EnemyFighter>();
     private static bool finished;
     private static int resultCode;
 
@@ -43,6 +55,10 @@ public static class GymChaosVisitorUnstickVerifier
         resultCode = 1; GymChaosVerifierExit.Record(resultCode);
         autoEndVisitor = null;
         autoEndMember = null;
+        approachStage = 0;
+        approachWalker = approachBlocker = null;
+        approachStation = secondStation = thirdStation = null;
+        blockerReachedAt = 0d;
         SessionState.SetBool(RequestedKey, true);
         EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity");
         Hook();
@@ -71,6 +87,16 @@ public static class GymChaosVisitorUnstickVerifier
         double elapsed = Time.timeAsDouble - startedAt;
         try
         {
+            if (approachStage < 0)
+            {
+                TryStartFirstApproach();
+                return;
+            }
+            if (approachStage > 0)
+            {
+                TickApproach();
+                return;
+            }
             if (autoEndVisitor != null)
             {
                 // Stage 2: the pass must end by itself once the two are apart.
@@ -80,7 +106,7 @@ public static class GymChaosVisitorUnstickVerifier
                         "the automatic end did not restore the collision pairs");
                     Debug.Log($"GYMCHAOS_VISITOR_UNSTICK_OK visitor={autoEndVisitor.Identity} " +
                         $"member={autoEndMember.Identity} autoEnd=True");
-                    Finish(0);
+                    BeginApproachStages();
                 }
                 else if (Time.timeAsDouble - autoEndStartedAt > 5d)
                 {
@@ -97,25 +123,8 @@ public static class GymChaosVisitorUnstickVerifier
 
             EnemyFighter visitor = null;
             EnemyFighter member = null;
-            // A real visitor and an ordinary member: no police, Goku or staff,
-            // and nobody whose colliders are off (driving, on a treadmill,
-            // carried). Picked by identity, not by scene order.
             var candidates = new System.Collections.Generic.List<EnemyFighter>();
-            foreach (EnemyFighter fighter in UnityEngine.Object.FindObjectsByType<EnemyFighter>(
-                         FindObjectsSortMode.None))
-            {
-                if (fighter == null || fighter.IsDead || fighter.IsAggressive ||
-                    fighter.IsSeatedInVehicle || fighter.IsRidingVehicleForVerification ||
-                    fighter.IsOnTreadmill || fighter.IsCarriedByPlayer ||
-                    fighter.GetComponent<Rigidbody>() == null ||
-                    fighter.GetComponent<GymVisitorAgent>() == null ||
-                    fighter.Identity == BodybuilderIdentity.Goku ||
-                    fighter.Identity == BodybuilderIdentity.Ronnie ||
-                    fighter.Identity == BodybuilderIdentity.Manwithsuit1 ||
-                    fighter.Identity == BodybuilderIdentity.Mark) continue;
-                candidates.Add(fighter);
-            }
-            candidates.Sort((x, y) => x.Identity.CompareTo(y.Identity));
+            CollectVisitors(candidates);
             if (candidates.Count > 0) visitor = candidates[0];
             if (candidates.Count > 1) member = candidates[1];
             PickupItem prop = null;
@@ -199,6 +208,276 @@ public static class GymChaosVisitorUnstickVerifier
         {
             Debug.LogError("GYMCHAOS_VISITOR_UNSTICK_FAILED " + exception.Message);
             Finish(1);
+        }
+    }
+
+    // The CI stall: a visitor walking to a squat station gave up within ~2 s
+    // when a member stood in its way or when it stood inside the cage of a
+    // station it had just dropped. It must reach a station instead.
+    // A real visitor and an ordinary member: no police, Goku or staff, and
+    // nobody whose colliders are off (driving, on a treadmill, carried).
+    // Sorted by identity, not by scene order.
+    private static void CollectVisitors(System.Collections.Generic.List<EnemyFighter> candidates)
+    {
+        candidates.Clear();
+        foreach (EnemyFighter fighter in UnityEngine.Object.FindObjectsByType<EnemyFighter>(
+                     FindObjectsSortMode.None))
+        {
+            if (fighter == null || fighter.IsDead || fighter.IsAggressive ||
+                fighter.IsSeatedInVehicle || fighter.IsRidingVehicleForVerification ||
+                fighter.IsOnTreadmill || fighter.IsCarriedByPlayer ||
+                fighter.GetComponent<Rigidbody>() == null ||
+                fighter.GetComponent<GymVisitorAgent>() == null ||
+                fighter.Identity == BodybuilderIdentity.Goku ||
+                fighter.Identity == BodybuilderIdentity.Ronnie ||
+                fighter.Identity == BodybuilderIdentity.Manwithsuit1 ||
+                fighter.Identity == BodybuilderIdentity.Mark) continue;
+            candidates.Add(fighter);
+        }
+        candidates.Sort((x, y) => x.Identity.CompareTo(y.Identity));
+    }
+
+    private static void BeginApproachStages()
+    {
+        // Brings every visitor inside and stops the schedule, so no visitor
+        // drives off or starts its own workout during the stages.
+        UnityEngine.Object.FindAnyObjectByType<GymVisitorDirector>()?.SuspendVisitorSimulationForVerification();
+        StandUpDrivers();
+        CollectVisitors(approachCandidates);
+        var stations = new System.Collections.Generic.List<GymExerciseStation>();
+        foreach (GymExerciseStation candidate in UnityEngine.Object.FindObjectsByType<GymExerciseStation>(
+                     FindObjectsSortMode.None))
+        {
+            if (candidate != null && candidate.IsSquat && candidate.HasAuthoredSquatBar)
+            {
+                stations.Add(candidate);
+            }
+        }
+        stations.Sort((x, y) => string.CompareOrdinal(x.EquipmentName, y.EquipmentName));
+        Require(stations.Count >= 3 && stations[0].EquipmentName == "Cage (1)" &&
+            stations[1].EquipmentName == "Cage (2)", "expected squat stations Cage (1) and Cage (2)");
+        Require(approachCandidates.Count >= 4, $"need four visitors, found {approachCandidates.Count}");
+        approachStation = stations[0];
+        secondStation = stations[1];
+        thirdStation = stations[2];
+        approachStage = -1;
+        approachStartedAt = Time.timeAsDouble;
+    }
+
+    // A visitor that had not parked yet stays in its car seat after the
+    // suspend and would not count: stand it up by the door.
+    private static void StandUpDrivers()
+    {
+        GymDoorway doorway = GymDoorway.Instance;
+        Require(doorway != null, "no doorway");
+        int stoodUp = 0;
+        foreach (EnemyFighter fighter in UnityEngine.Object.FindObjectsByType<EnemyFighter>(FindObjectsSortMode.None))
+        {
+            if (fighter.IsSeatedInVehicle)
+            {
+                fighter.EndVisitorVehicleSeat(doorway.InteriorPoint + Vector3.right * (1.5f * stoodUp++), Quaternion.identity);
+            }
+        }
+    }
+
+    // A visitor may still be squatting on its own schedule: start when both
+    // cages are free.
+    private static void TryStartFirstApproach()
+    {
+        if (approachStation.IsOccupied || secondStation.IsOccupied)
+        {
+            Require(Time.timeAsDouble - approachStartedAt < 60d, "Cage (1) and Cage (2) stayed occupied for 60 s");
+            return;
+        }
+
+        // Stage 1: the walker stands inside Cage (1) after its approach there
+        // was dropped, and now walks to Cage (2).
+        approachWalker = approachCandidates[0];
+        approachBlocker = null;
+        approachWalker.SetVisitorSpawnPose(approachStation.EnemyPosition, approachStation.EnemyRotation);
+        // The body snapped but the transform has not yet: sync it, or the
+        // deadlift platform guard still reads the old position and shoves back.
+        Rigidbody snapped = approachWalker.GetComponent<Rigidbody>();
+        approachWalker.transform.SetPositionAndRotation(snapped.position, snapped.rotation);
+        Physics.SyncTransforms();
+        Require(approachStation.TryReserveEnemySquatApproach(approachWalker), "could not reserve Cage (1)");
+        approachStation.CancelEnemySquatApproach(approachWalker);
+        StartApproach(secondStation, 1);
+    }
+
+    private static void StartBlockedApproach(EnemyFighter walker, EnemyFighter blocker,
+        GymExerciseStation target, float blockerDistance, int stageNumber)
+    {
+        approachWalker = walker;
+        approachBlocker = blocker;
+        blockerReachedAt = 0d;
+        GymDoorway doorway = GymDoorway.Instance;
+        Require(doorway != null, "no doorway");
+        Vector3 start = doorway.InteriorPoint;
+        start.y = walker.transform.position.y;
+        Place(walker.transform, start);
+        // The mouth is behind the squat pose; the open floor spot is on the
+        // way there.
+        Vector3 toward = blockerDistance < 3f
+            ? target.EnemyRotation * Vector3.back
+            : start - target.EnemyPosition;
+        approachBlockerSpot = target.EnemyPosition +
+            Vector3.ProjectOnPlane(toward, Vector3.up).normalized * blockerDistance;
+        approachBlockerSpot.y = blocker.transform.position.y;
+        Place(blocker.transform, approachBlockerSpot);
+        walker.GetComponent<GymVisitorAgent>().MarkInitialInside();
+        StartApproach(target, stageNumber);
+    }
+
+    // The mouth blocker leaves a while after the walker has come up to it.
+    private static bool TryReleaseMouthBlocker()
+    {
+        if (approachStage != 3)
+        {
+            return false;
+        }
+        if (blockerReachedAt <= 0d &&
+            GymShared.FlatDistance(approachWalker.VisitorPhysicsPosition, approachBlockerSpot) < 2.2f)
+        {
+            blockerReachedAt = Time.timeAsDouble;
+        }
+        if (blockerReachedAt <= 0d || Time.timeAsDouble - blockerReachedAt < 3d)
+        {
+            return false;
+        }
+        Place(approachBlocker.transform, new Vector3(0f, 0f, -200f));
+        approachBlocker = null;
+        return true;
+    }
+
+    private static void StartApproach(GymExerciseStation target, int stageNumber)
+    {
+        GymVisitorAgent agent = approachWalker.GetComponent<GymVisitorAgent>();
+        Require(agent.State == GymVisitorAgent.VisitorState.FreeRoaming &&
+            agent.BeginWorkoutApproach(target, 6, 0.65f),
+            $"stage {stageNumber}: workout approach to {target.EquipmentName} was refused (state={agent.State})");
+        approachStage = stageNumber;
+        approachStartedAt = Time.timeAsDouble;
+        Debug.Log($"GYMCHAOS_VISITOR_APPROACH_STAGE stage={stageNumber} walker={approachWalker.Identity} " +
+            $"station={target.EquipmentName} from={approachWalker.VisitorPhysicsPosition} " +
+            $"blocker={(approachBlocker != null ? approachBlocker.Identity.ToString() : "none")}");
+    }
+
+    private static void TickApproach()
+    {
+        GymVisitorAgent agent = approachWalker.GetComponent<GymVisitorAgent>();
+        GymExerciseStation target = approachStage == 1 ? secondStation
+            : approachStage == 2 ? approachStation : thirdStation;
+        ParkBystanders();
+        RequireNoClipping(approachWalker, agent);
+        if (approachBlocker != null && !TryReleaseMouthBlocker())
+        {
+            // A member who does not step aside, like the head-on case.
+            Place(approachBlocker.transform, approachBlockerSpot);
+        }
+        if (agent.IsWorkoutActive && target.EnemyOccupant == approachWalker)
+        {
+            Debug.Log($"GYMCHAOS_VISITOR_APPROACH_REACHED stage={approachStage} walker={approachWalker.Identity} " +
+                $"station={target.EquipmentName} seconds={Time.timeAsDouble - approachStartedAt:F1} " +
+                $"crowdPass={approachWalker.VisitorCrowdPassForVerification != null}");
+            if (approachStage == 3)
+            {
+                Debug.Log("GYMCHAOS_VISITOR_APPROACH_YIELD_OK");
+                Finish(0);
+                return;
+            }
+            if (approachStage == 1)
+            {
+                // Stage 2: a long walk from the door to Cage (1), past a
+                // member who stands still on open floor.
+                StartBlockedApproach(approachCandidates[1], approachCandidates[2], approachStation, 4.5f, 2);
+                return;
+            }
+            // Stage 3: the member stands in the mouth of the third rack. There
+            // is no room to pass: the walker must wait for it to leave.
+            StartBlockedApproach(approachCandidates[2], approachCandidates[3], thirdStation, 2.2f, 3);
+            return;
+        }
+        Require(agent.State == GymVisitorAgent.VisitorState.ApproachingWorkout ||
+            agent.State == GymVisitorAgent.VisitorState.Squatting,
+            $"stage {approachStage}: {approachWalker.Identity} gave up the approach to {target.EquipmentName}: " +
+            $"state={agent.State} seconds={Time.timeAsDouble - approachStartedAt:F1} position={approachWalker.transform.position} blocker={approachWalker.LastVisitorRouteBlocker}");
+        Require(agent.WorkoutStationForVerification == target,
+            $"stage {approachStage}: {approachWalker.Identity} dropped {target.EquipmentName} for " +
+            $"{(agent.WorkoutStationForVerification != null ? agent.WorkoutStationForVerification.EquipmentName : "none")} " +
+            $"seconds={Time.timeAsDouble - approachStartedAt:F1} position={approachWalker.transform.position} " +
+            $"blocker={approachWalker.LastVisitorRouteBlocker}");
+        Require(Time.timeAsDouble - approachStartedAt < 45d,
+            $"stage {approachStage}: {approachWalker.Identity} did not reach {target.EquipmentName} in 45 s: " +
+            $"position={approachWalker.transform.position} blocker={approachWalker.LastVisitorRouteBlocker}");
+    }
+
+    // A roaming member that stops in a rack mouth changes the scenario: only
+    // the walker, its blocker and members still working out stay in the gym.
+    private static void ParkBystanders()
+    {
+        int parked = 0;
+        foreach (EnemyFighter other in UnityEngine.Object.FindObjectsByType<EnemyFighter>(FindObjectsSortMode.None))
+        {
+            GymVisitorAgent member = other.GetComponent<GymVisitorAgent>();
+            if (other == approachWalker || other == approachBlocker || other.IsSeatedInVehicle ||
+                (member != null && member.State != GymVisitorAgent.VisitorState.FreeRoaming)) continue;
+            Place(other.transform, new Vector3(3f * ++parked, 0f, -200f));
+        }
+    }
+
+    // Nobody walks through anybody or through a rack: the walker's body capsule
+    // may only touch other members and cage parts, not sink into them.
+    private static void RequireNoClipping(EnemyFighter walker, GymVisitorAgent agent)
+    {
+        if (agent.State != GymVisitorAgent.VisitorState.ApproachingWorkout) return;
+        CapsuleCollider body = walker.GetComponent<CapsuleCollider>();
+        // Fighters collide through their hitboxes; the body capsule is
+        // disabled. Torsos only: animated arms brush by a few centimetres.
+        Collider[] mine = Array.FindAll(walker.GetComponentsInChildren<Collider>(), IsTorso);
+        Require(mine.Length > 0, "the walker has no torso hitboxes");
+        foreach (EnemyFighter other in UnityEngine.Object.FindObjectsByType<EnemyFighter>(FindObjectsSortMode.None))
+        {
+            if (other == walker) continue;
+            foreach (Collider theirs in Array.FindAll(other.GetComponentsInChildren<Collider>(), IsTorso))
+            {
+                foreach (Collider own in mine) RequireApart(own, theirs, "member " + other.Identity);
+            }
+        }
+        // Rack parts are non-convex meshes: overlap the body shrunk by the
+        // allowed touch depth instead of computing a penetration.
+        Vector3 center = body.transform.TransformPoint(body.center);
+        float scale = body.transform.lossyScale.x;
+        float radius = body.radius * scale - 0.06f;
+        Vector3 half = Vector3.up * Mathf.Max(0f, body.height * scale * 0.5f - body.radius * scale);
+        foreach (Collider part in Physics.OverlapCapsule(center - half, center + half, radius, ~0, QueryTriggerInteraction.Ignore))
+        {
+            foreach (GymExerciseStation station in new[] { approachStation, secondStation, thirdStation })
+            {
+                // Floor rails are stepped over, as the movement probes do.
+                if (part.transform.IsChildOf(station.EquipmentRoot) && part.GetComponentInParent<PickupItem>() == null &&
+                    part.bounds.max.y > walker.VisitorPhysicsPosition.y + 0.3f)
+                {
+                    throw new InvalidOperationException(
+                        $"stage {approachStage}: {approachWalker.Identity} walked into {station.EquipmentName}/{part.name} at {body.transform.position}");
+                }
+            }
+        }
+    }
+
+    private static bool IsTorso(Collider part) => part.name.StartsWith("Chest", StringComparison.Ordinal) ||
+        part.name.StartsWith("Abdomen", StringComparison.Ordinal) ||
+        part.name.StartsWith("Pelvis", StringComparison.Ordinal);
+
+    private static void RequireApart(Collider body, Collider other, string what)
+    {
+        if (!body.enabled || body.isTrigger || !other.enabled || other.isTrigger) return;
+        if (Physics.ComputePenetration(body, body.transform.position, body.transform.rotation,
+                other, other.transform.position, other.transform.rotation, out _, out float depth) &&
+            depth > 0.06f)
+        {
+            throw new InvalidOperationException(
+                $"stage {approachStage}: {approachWalker.Identity} sank {depth:F2} m into {what} at {body.transform.position}");
         }
     }
 

@@ -1,0 +1,32 @@
+{
+  "max": 6,
+  "extra": ["ParkedArrival", "RaceTrack", "RaceFlow", "RacePickup", "RaceDifficulty"],
+  "priority": ["Visitor", "VehicleDeparture", "DoorwayPriority", "VehicleTraffic", "Police", "PlayMode"],
+  "rules": [
+    { "paths": ["GymChaos/Assets/Scripts/GymVisitorAgent*.cs", "GymChaos/Assets/Scripts/EnemyFighter.Visitor.cs", "GymChaos/Assets/Scripts/GymVisitorDirector.cs"],
+      "verifiers": ["Visitor", "VehicleDeparture", "ParkedArrival", "DoorwayPriority"] },
+    { "paths": ["GymChaos/Assets/Scripts/GymVisitorVehicle.cs"],
+      "verifiers": ["Visitor", "VehicleDeparture", "ParkedArrival", "DoorwayPriority", "VehicleTraffic"] },
+    { "paths": ["GymChaos/Assets/Scripts/GymVehicle*.cs", "GymChaos/Assets/Scripts/*VehicleOccupant.cs"],
+      "verifiers": ["VehicleCabin", "VehicleDeparture", "VehicleTraffic"] },
+    { "paths": ["GymChaos/Assets/Scripts/Race/*"],
+      "verifiers": ["RaceTrack", "RaceFlow", "RacePickup", "RaceDifficulty"] },
+    { "paths": ["GymChaos/Assets/Scripts/GymPolice*.cs", "GymChaos/Assets/Scripts/EnemyFighter.Police.cs"],
+      "verifiers": ["Police"] },
+    { "paths": ["GymChaos/Assets/Scripts/EnemyFighter*.cs", "GymChaos/Assets/Scripts/EnemyMeshHitboxRig.cs"],
+      "verifiers": ["EnemyBehavior", "EnemyHittable", "PlayMode"] },
+    { "paths": ["GymChaos/Assets/Scripts/GymDoorway.cs", "GymChaos/Assets/Scripts/GymAutoDoor.cs"],
+      "verifiers": ["DoorwayPriority", "Visitor"] },
+    { "paths": ["GymChaos/Assets/Scripts/PlayerMovement*.cs", "GymChaos/Assets/Scripts/PlayerHandRig.cs"],
+      "verifiers": ["PlayMode", "LockerVisit"] },
+    { "paths": ["GymChaos/Assets/Scripts/GymExerciseStation.cs", "GymChaos/Assets/Scripts/SquatWorkoutController*.cs"],
+      "verifiers": ["PlayMode", "Visitor", "DeadliftPath"] },
+    { "paths": [
+        "GymChaos/Assets/Scripts/GymArenaBootstrap.cs", "GymChaos/Assets/Scripts/GymShared.cs",
+        "GymChaos/Assets/Scripts/GymSceneLookup.cs", "GymChaos/Assets/Scripts/*.asmdef",
+        "GymChaos/Assets/Scenes/*", "GymChaos/ProjectSettings/*", "GymChaos/Packages/*",
+        "GymChaos/Assets/Editor/GymChaosVerifier[!/]*.cs", "GymChaos/Assets/Editor/GymChaosVerificationSession.cs",
+        ".github/workflows/regression.yml", "Tools/verifier-map.json", "Tools/select-verifiers.py"],
+      "verifiers": "all" }
+  ]
+}
