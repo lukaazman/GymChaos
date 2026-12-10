@@ -1,3 +1,4 @@
+using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 
@@ -12,7 +13,34 @@ using UnityEngine;
 /// </summary>
 public static class GymChaosVerifierPrefs
 {
+    private const string StaleDroppedKey = "GymChaos.VerifierPrefs.StaleRequestsDropped";
     private static string scope;
+
+    // A killed run leaves its request key set, and that verifier's [InitializeOnLoad]
+    // hook then runs inside the next process. Nothing is requested yet when a process
+    // first touches these prefs, so every request key found then is stale.
+    static GymChaosVerifierPrefs()
+    {
+        if (SessionState.GetBool(StaleDroppedKey, false)) return;
+        SessionState.SetBool(StaleDroppedKey, true);
+        DropRequests();
+    }
+
+    /// <summary>Erases every verifier run request: each const string in this assembly ending in "Requested".</summary>
+    public static void DropRequests()
+    {
+        foreach (System.Type type in typeof(GymChaosVerifierPrefs).Assembly.GetTypes())
+        {
+            foreach (FieldInfo field in type.GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public))
+            {
+                if (field.IsLiteral && field.GetRawConstantValue() is string key &&
+                    key.EndsWith("Requested", System.StringComparison.Ordinal))
+                {
+                    DeleteKey(key);
+                }
+            }
+        }
+    }
 
     private static string Scope
     {
