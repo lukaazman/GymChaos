@@ -177,6 +177,37 @@ public static class GymChaosVisitorVerifier
         agent => $"enemy={agent.GetComponent<EnemyFighter>().Identity} state={agent.State} " +
             $"inside={agent.IsInsideGym} busy={agent.IsBusy} position={agent.transform.position}"));
 
+    // A shove point beside the door, as far to the side as this body fits:
+    // not inside a desk or wall, and with a clear walk back to the door.
+    private static Vector3 FindClearShovePoint(GymDoorway door, EnemyFighter fighter)
+    {
+        Vector3 interior = door.InteriorPoint;
+        interior.y = fighter.transform.position.y;
+        Vector3 inward = Vector3.ProjectOnPlane(door.InteriorPoint - door.ExteriorPoint, Vector3.up).normalized;
+        Vector3 side = Vector3.Cross(Vector3.up, inward);
+        float radius = EnemyFighter.GetBodyRadiusForIdentity(fighter.Identity);
+        for (float offset = 3.86f; offset >= 1f; offset -= 0.25f)
+        {
+            for (int sign = 1; sign >= -1; sign -= 2)
+            {
+                Vector3 point = interior + side * (offset * sign);
+                bool occupied = Array.Exists(
+                    Physics.OverlapCapsule(point + Vector3.up * EnemyFighter.VisitorProbeLower,
+                        point + Vector3.up * EnemyFighter.VisitorProbeUpper, radius, ~0,
+                        QueryTriggerInteraction.Ignore),
+                    hit => hit.GetComponentInParent<EnemyFighter>() == null &&
+                        hit.bounds.max.y > point.y + 0.2f);
+                if (!occupied && fighter.IsVisitorExternalPathClearFrom(point, interior - point, offset, true))
+                {
+                    return point;
+                }
+            }
+        }
+        throw new InvalidOperationException(
+            $"GYMCHAOS_VISITOR_SHOVE_POINT_FAIL no clear indoor point beside the door for {fighter.Identity} " +
+            $"radius={radius:F2} interior={interior}");
+    }
+
     private static void RestartWorkoutTest()
     {
         workoutRequested = false;
@@ -646,9 +677,8 @@ public static class GymChaosVisitorVerifier
                     // An arriving visitor can shove a departing one back through
                     // the open door (CI: Zyzz pushed Cbum beside the reception
                     // desk). The walk to the car must still finish.
-                    GymDoorway door = UnityEngine.Object.FindAnyObjectByType<GymDoorway>();
-                    Vector3 indoors = door.InteriorPoint + Vector3.forward * 3.86f;
-                    indoors.y = departureFighter.transform.position.y;
+                    Vector3 indoors = FindClearShovePoint(
+                        UnityEngine.Object.FindAnyObjectByType<GymDoorway>(), departureFighter);
                     departureFighter.GetComponent<Rigidbody>().position = indoors;
                     departureFighter.transform.position = indoors;
                     departureShovedIndoors = true;
@@ -667,6 +697,8 @@ public static class GymChaosVisitorVerifier
                     {
                         throw new InvalidOperationException(
                             $"Vehicle departure incomplete: walked={walkedToVehicle} " +
+                            string.Concat(Array.ConvertAll(UnityEngine.Object.FindObjectsByType<GymVisitorAgent>(),
+                                a => $"[{a.GetComponent<EnemyFighter>().Identity} {a.State} hold={a.TickHoldForVerification} wait={a.ConnectorWaitForVerification} blocker={a.GetComponent<EnemyFighter>().LastVisitorRouteBlocker} pos={a.transform.position} target={a.TravelTargetForVerification}] ")) +
                             $"connectorWait={completedDepartureAgent?.ConnectorWaitForVerification} " +
                             $"state={completedDepartureAgent?.State} hold={completedDepartureAgent?.TickHoldForVerification} " +
                             $"connectorOwner={GymVisitorAgent.ConnectorOwnerForVerification} " +
