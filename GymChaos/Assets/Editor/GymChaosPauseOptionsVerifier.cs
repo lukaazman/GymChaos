@@ -364,9 +364,10 @@ public static class GymChaosPauseOptionsVerifier
             $"Neutral brightness/contrast is not the base look: ev={grade.postExposure.value} " +
             $"contrast={grade.contrast.value}");
 
-        // POST FX owns the whole post stack, this grade included: off means no
-        // grade reaches the camera, on means an off-centre slider does. A grade
-        // that stayed live with the toggle off made the toggle look broken.
+        // POST FX owns the look, this grade included: off means no grade reaches
+        // the camera, on means an off-centre slider does. A grade that stayed live
+        // with the toggle off made the toggle look broken. The camera keeps its
+        // post pass with POST FX off only to run the post AA (SMAA, FXAA, TAA).
         GameObject probeObject = new GameObject("Grade Camera Probe");
         Camera probeCamera = probeObject.AddComponent<Camera>();
         UniversalAdditionalCameraData probeData =
@@ -377,8 +378,8 @@ public static class GymChaosPauseOptionsVerifier
         brightness.value = 0.25f;
         Require(!GymRuntimeSettings.GradeVolumeEnabled,
             "The color grade survives POST FX off.");
-        Require(!probeData.renderPostProcessing,
-            "Brightness reached the camera with POST FX off.");
+        Require(probeData.renderPostProcessing == (probeData.antialiasing != AntialiasingMode.None),
+            $"POST FX off left post={probeData.renderPostProcessing} with aa={probeData.antialiasing}.");
         Require(Mathf.Abs(PlayerPrefs.GetFloat(BrightnessKey, -1f) - 0.25f) < 0.001f,
             "Brightness was not saved as it was set: " + PlayerPrefs.GetFloat(BrightnessKey, -1f));
         postFx.isOn = true;

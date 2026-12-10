@@ -116,6 +116,15 @@ public static class GymMaterialLibrary
         return material;
     }
 
+    /// <summary>No specular lobe and no sky reflection: leaves and bark.</summary>
+    public static void MakeMatte(Material material)
+    {
+        material.SetFloat("_SpecularHighlights", 0f);
+        material.SetFloat("_EnvironmentReflections", 0f);
+        material.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+        material.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+    }
+
     public static void SetEmission(Material material, Color emission)
     {
         material.EnableKeyword("_EMISSION");

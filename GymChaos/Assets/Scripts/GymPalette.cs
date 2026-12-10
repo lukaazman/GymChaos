@@ -7,7 +7,7 @@ using UnityEngine;
 /// </summary>
 public static class GymPalette
 {
-    public static readonly Color Asphalt = new Color(0.155f, 0.155f, 0.15f);
+    public static readonly Color Asphalt = new Color(0.19f, 0.19f, 0.182f);
     public static readonly Color Concrete = new Color(0.36f, 0.355f, 0.34f);
     public static readonly Color ConcreteDark = new Color(0.22f, 0.22f, 0.215f);
     public static readonly Color Steel = new Color(0.3f, 0.31f, 0.32f);
@@ -25,6 +25,9 @@ public static class GymPalette
     public static readonly Color LawnDark = new Color(0.23f, 0.3f, 0.17f);
     public static readonly Color LawnLight = new Color(0.34f, 0.4f, 0.23f);
     public static readonly Color Foliage = new Color(0.18f, 0.24f, 0.135f);
+    // Multipliers on the plant textures: they mute the saturated leaf green and the red of the bark.
+    public static readonly Color LeafTint = new Color(0.95f, 0.88f, 1.2f);
+    public static readonly Color BarkTint = new Color(0.8f, 0.93f, 1.05f);
     public static readonly Color GrassRoot = new Color(0.15f, 0.2f, 0.115f);
     public static readonly Color GrassTipShort = new Color(0.31f, 0.37f, 0.21f);
     public static readonly Color GrassTipLong = new Color(0.38f, 0.43f, 0.24f);
