@@ -1173,10 +1173,12 @@ public sealed partial class GymVisitorAgent
 			// instead of idling one by one in front of their cars. A store
 			// trip only crosses near the door, where the doorway queue already
 			// orders people. Only a visitor walking back to a car (the
-			// opposite direction along the whole connector) makes them wait.
+			// opposite direction) close enough to meet makes them wait: one
+			// still far down the connector left them idling by their cars.
 			waitedFor = activeVehicleApproachAgent;
 			return walkingFromCar &&
 				(activeVehicleApproachAgent.state != VisitorState.ApproachingVehicle ||
+				 !IsWithinMeetDistance(activeVehicleApproachAgent) ||
 				 IsBlockingConnectorOwner(activeVehicleApproachAgent));
 		}
 		if (!walkingFromCar && IsOtherInboundOnSharedConnector(this, out waitedFor))
@@ -1221,6 +1223,10 @@ public sealed partial class GymVisitorAgent
 		vehicleEntryWaypoints != null && vehicleEntryWaypoints.Length >= 2 &&
 		vehicleEntryWaypointIndex == vehicleEntryWaypoints.Length - 2 &&
 		Vector3.ProjectOnPlane(fighter.VisitorPhysicsPosition - travelTarget, Vector3.up).magnitude <= 0.60f;
+	private bool IsWithinMeetDistance(GymVisitorAgent other) =>
+		fighter == null || other.fighter == null ||
+		Vector3.ProjectOnPlane(other.fighter.VisitorPhysicsPosition -
+			fighter.VisitorPhysicsPosition, Vector3.up).magnitude < InboundMeetDistance;
 	private static bool IsOtherInboundOnSharedConnector(GymVisitorAgent self, out GymVisitorAgent inbound)
 	{
 		inbound = null;
@@ -1231,9 +1237,7 @@ public sealed partial class GymVisitorAgent
 				other.state == VisitorState.ApproachingGymFromVehicle &&
 				other.IsUsingSharedParkingConnector &&
 				!other.IsInDoorEntryQueue &&
-				(self == null || self.fighter == null || other.fighter == null ||
-				 Vector3.ProjectOnPlane(other.fighter.VisitorPhysicsPosition -
-					self.fighter.VisitorPhysicsPosition, Vector3.up).magnitude < InboundMeetDistance) &&
+				(self == null || self.IsWithinMeetDistance(other)) &&
 				(self == null || !self.IsBlockingConnectorOwner(other)) &&
 				// An inbound walker already stopped for this visitor (the connector
 				// owner) must not hold it in turn: both waited forever.

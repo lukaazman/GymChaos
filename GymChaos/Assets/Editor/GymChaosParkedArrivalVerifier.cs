@@ -239,6 +239,7 @@ public static class GymChaosParkedArrivalVerifier
                     $"stage={other.VehicleStageForVerification} connector={other.IsUsingSharedParkingConnector} " +
                     $"blocker={other.Fighter.LastVisitorRouteBlocker} waitingCorridor={other.IsWaitingForSharedCorridor} " +
                     $"waitOwner={other.DoorwayRouteWaitOwnerForVerification} " +
+                    $"hold={other.TickHoldForVerification} connectorWait={other.ConnectorWaitForVerification} " +
                     $"entryYield={other.IsDoorwayEntryYieldingForVerification} " +
                     $"exitClear={other.IsDoorwayExitClearForVerification}");
             }
