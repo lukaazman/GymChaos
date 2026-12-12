@@ -26,9 +26,23 @@ public struct GymRaceDriveInput
 /// </summary>
 public static class GymRaceInput
 {
+    // Digital keys ramp the steer like hands turning a wheel: full lock in
+    // about 0.2 s, back to centre faster. The stick is already analog.
+    private const float KeySteerRate = 5f;
+    private const float KeySteerReturnRate = 8f;
+    private static float keySteer;
+
+    internal static float SmoothKeySteer(float current, float target, float dt)
+    {
+        bool returning = Mathf.Abs(target) < Mathf.Abs(current) || target * current < 0f;
+        return Mathf.MoveTowards(
+            current, target, (returning ? KeySteerReturnRate : KeySteerRate) * dt);
+    }
+
     public static GymRaceDriveInput Read()
     {
         GymRaceDriveInput input = new GymRaceDriveInput();
+        float keyTarget = 0f;
 #if ENABLE_INPUT_SYSTEM
         Keyboard keyboard = Keyboard.current;
         Mouse mouse = Mouse.current;
@@ -37,8 +51,8 @@ public static class GymRaceInput
         {
             if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed) input.Throttle = 1f;
             if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed) input.Brake = 1f;
-            if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed) input.Steer -= 1f;
-            if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed) input.Steer += 1f;
+            if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed) keyTarget -= 1f;
+            if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed) keyTarget += 1f;
             input.DriftHeld |= keyboard.spaceKey.isPressed;
             input.BoostPressed |= keyboard.leftShiftKey.wasPressedThisFrame;
             input.LookBack |= keyboard.qKey.isPressed;
@@ -70,8 +84,8 @@ public static class GymRaceInput
 #else
         if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow)) input.Throttle = 1f;
         if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) input.Brake = 1f;
-        if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) input.Steer -= 1f;
-        if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) input.Steer += 1f;
+        if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) keyTarget -= 1f;
+        if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) keyTarget += 1f;
         input.DriftHeld = Input.GetKey(KeyCode.Space) || Input.GetMouseButton(1);
         input.BoostPressed = Input.GetKeyDown(KeyCode.LeftShift) || Input.GetMouseButtonDown(0);
         input.LookBack = Input.GetKey(KeyCode.Q);
@@ -79,7 +93,8 @@ public static class GymRaceInput
         input.HornPressed = Input.GetKeyDown(KeyCode.H);
         input.ItemPressed = Input.GetKeyDown(KeyCode.E);
 #endif
-        input.Steer = Mathf.Clamp(input.Steer, -1f, 1f);
+        keySteer = SmoothKeySteer(keySteer, keyTarget, Time.deltaTime);
+        input.Steer = Mathf.Clamp(input.Steer + keySteer, -1f, 1f);
         return input;
     }
 }

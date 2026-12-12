@@ -548,6 +548,11 @@ public partial class EnemyFighter
         roamState = RoamState.Walking;
         SelectRoamDestination();
     }
+#if UNITY_EDITOR
+    // The direction (or static-overlap escape) a walk outdoors would take now.
+    public Vector3 ExteriorStepForVerification(Vector3 destination) => FindVisitorMovementDirection(
+        Vector3.ProjectOnPlane(destination - body.position, Vector3.up), 1.55f, true, null);
+#endif
     private Vector3 FindVisitorMovementDirection(
         Vector3 desiredDirection,
         float targetDistance,
@@ -776,7 +781,9 @@ public partial class EnemyFighter
         {
             Collider hit = movementHits[i].collider;
             if (hit == null || hit == separatingCollider ||
-                hit.transform == transform || hit.transform.IsChildOf(transform))
+                hit.transform == transform || hit.transform.IsChildOf(transform) ||
+                // Outdoor probes walk through it, so it cannot veto a step.
+                (allowOutsideRoom && hit.name == "Outdoor Boundary - Path Outer"))
             {
                 continue;
             }
@@ -806,6 +813,7 @@ public partial class EnemyFighter
             Collider hit = roamOverlapHits[i];
             if (hit == null || hit.transform == transform ||
                 hit.transform.IsChildOf(transform) ||
+                (allowOutsideRoom && hit.name == "Outdoor Boundary - Path Outer") ||
                 HasRoomFloorInHierarchy(hit.transform) ||
                 IsWalkableFloorSurface(hit) ||
                 hit.name == "Player Road Access Blocker" ||

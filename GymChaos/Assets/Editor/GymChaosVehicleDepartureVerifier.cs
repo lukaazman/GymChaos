@@ -453,9 +453,9 @@ public static class GymChaosVehicleDepartureVerifier
         if (!requested && director != null)
         {
             VerifyLayoutAndRoad();
-            if (GymVisitorVehicle.SpawnSpacingForVerification < 7.4f ||
-                GymVisitorVehicle.SensorMaximumDistanceForVerification > 3.4f ||
-                GymVisitorVehicle.SensorHalfWidthForVerification > 1f ||
+            if (GymVisitorVehicle.SpawnSpacingForVerification < 7.4f * GymOutdoorBuilder.VehicleScale ||
+                GymVisitorVehicle.SensorMaximumDistanceForVerification > 3.4f * GymOutdoorBuilder.VehicleScale ||
+                GymVisitorVehicle.SensorHalfWidthForVerification > 1f * GymOutdoorBuilder.VehicleScale ||
                 GymVisitorVehicle.CrossingPredictionForVerification > 0.5f)
             {
                 throw new InvalidOperationException(
@@ -953,7 +953,8 @@ public static class GymChaosVehicleDepartureVerifier
         if (GameObject.Find("Path Outer Boundary Wall") != null)
             throw new InvalidOperationException(
                 "Visible path outer wall still closes the vehicle road opening.");
-        GameObject southOpeningWall = GameObject.Find("Path Outer Boundary Wall South");
+        // South of the road opening is the wall below the protein.com door.
+        GameObject southOpeningWall = GameObject.Find("Path Outer Boundary Wall Middle");
         GameObject northOpeningWall = GameObject.Find("Path Outer Boundary Wall North");
         GameObject playerBlocker = GameObject.Find("Outdoor Boundary - Path Outer");
         if (southOpeningWall == null || northOpeningWall == null || playerBlocker == null)
@@ -969,8 +970,8 @@ public static class GymChaosVehicleDepartureVerifier
             throw new InvalidOperationException(
                 "Invisible player blocker moved away from the demolished wall location.");
         string[] corridorWalls = {
-            "Visitor Road North Wall", "Visitor Road South Wall",
-            "Visitor Road North Wall After Bus Bay",
+            "Bus Bay West Pocket North Wall", "Visitor Road South Wall",
+            "Bus Bay East Pocket North Wall",
             "Visitor Road Corner East Wall", "Visitor Road Corner West Wall" };
         for (int i = 0; i < corridorWalls.Length; i++)
             if (GameObject.Find(corridorWalls[i]) == null)
@@ -989,8 +990,8 @@ public static class GymChaosVehicleDepartureVerifier
         Renderer roadRenderer = road != null ? road.GetComponent<Renderer>() : null;
         if (roadRenderer == null || roadRenderer.bounds.size.z < 7.5f)
             throw new InvalidOperationException("Two-lane road surface is not wide enough.");
-        if (GymOutdoorBuilder.VehicleRoadWidthForVerification < 7.5f ||
-            GymOutdoorBuilder.VehicleRoadWidthForVerification > 8.5f)
+        if (GymOutdoorBuilder.VehicleRoadWidthForVerification < 7.5f * GymOutdoorBuilder.VehicleScale ||
+            GymOutdoorBuilder.VehicleRoadWidthForVerification > 8.5f * GymOutdoorBuilder.VehicleScale)
             throw new InvalidOperationException(
                 $"Base traffic road is not a normal two-lane width: " +
                 $"{GymOutdoorBuilder.VehicleRoadWidthForVerification:F2}m.");
