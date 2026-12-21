@@ -774,17 +774,24 @@ public static class GymChaosVehicleDepartureVerifier
     }
 
     private static float previousRouteAlignment = 1f;
+    private static bool lastRouteYielding;
 
     private static void SampleRouteQuality(GymVisitorAgent agent)
     {
         if (fighter == null || agent == null) return;
+        // A yield step starts and ends from a stop: not a turn.
+        if (agent.IsYieldingToVehicle != lastRouteYielding)
+        {
+            lastRouteYielding = agent.IsYieldingToVehicle;
+            lastRouteMotionDirection = Vector3.zero;
+        }
         Vector3 position = fighter.transform.position;
         if (!routeSampleInitialized)
         {
             routeSampleInitialized = true;
             lastRouteMotionSampleTime = Time.fixedUnscaledTime;
             lastRouteSamplePosition = position;
-            lastRouteTarget = agent.TravelTargetForVerification;
+            lastRouteTarget = agent.MovementTargetForVerification;
             return;
         }
 
@@ -799,7 +806,7 @@ public static class GymChaosVehicleDepartureVerifier
         {
             lastRouteMotionDirection = Vector3.zero;
             lastRouteMotionSampleTime = Time.fixedUnscaledTime;
-            lastRouteTarget = agent.TravelTargetForVerification;
+            lastRouteTarget = agent.MovementTargetForVerification;
             return;
         }
         if (displacement.sqrMagnitude < 0.0004f) return;
@@ -811,7 +818,7 @@ public static class GymChaosVehicleDepartureVerifier
             : displacement;
         if (physicsMotion.sqrMagnitude < 0.0004f) return;
         Vector3 motionDirection = physicsMotion.normalized;
-        Vector3 currentTarget = agent.TravelTargetForVerification;
+        Vector3 currentTarget = agent.MovementTargetForVerification;
         bool targetChanged = Vector3.ProjectOnPlane(
             currentTarget - lastRouteTarget, Vector3.up).sqrMagnitude > 0.01f;
         Vector3 toTarget = Vector3.ProjectOnPlane(

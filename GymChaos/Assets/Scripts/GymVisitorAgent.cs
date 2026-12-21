@@ -611,6 +611,8 @@ public sealed partial class GymVisitorAgent : MonoBehaviour
 	}
 
 	public Vector3 TravelTargetForVerification => travelTarget;
+	// Where the legs are heading now: a yield step leaves the route target.
+	public Vector3 MovementTargetForVerification => IsYieldingToVehicle ? vehicleYieldPoint : travelTarget;
 
 	public int VehicleEntryWaypointForVerification => vehicleEntryWaypointIndex;
 
