@@ -655,6 +655,22 @@ public bool BeginDepartureForVerification(
         out EnemyFighter fighter, out GymVisitorVehicle vehicle) =>
         BeginDepartureForVerification(identity, true, out fighter, out vehicle);
 
+    // A passenger already standing by their parked car, without the drive in.
+    public bool BeginParkedEntryForVerification(
+        BodybuilderIdentity identity, Vector3 fromPassengerPoint, out GymVisitorAgent agent)
+    {
+        agent = null;
+        VisitorRecord record = FindRecord(identity);
+        if (doorway == null || record == null || record.fighter == null || record.agent == null) return false;
+        EnsureVehicle(record, true);
+        record.active = true;
+        record.suspendedForCombat = false;
+        record.waitingForVehicle = false;
+        BeginVisitorEntryAfterArrival(record, true, record.vehicle.PassengerPoint + fromPassengerPoint);
+        agent = record.agent;
+        return true;
+    }
+
     public bool BeginCbumDepartureForVerification(out EnemyFighter fighter, out GymVisitorVehicle vehicle) =>
         BeginDepartureForVerification(BodybuilderIdentity.Cbum, true, out fighter, out vehicle);
 

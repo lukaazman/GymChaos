@@ -71,6 +71,9 @@ public static class GymChaosPoliceVerifier
 
     private static void ResetState()
     {
+        roadBlocker = null;
+        unstickObserved = false;
+        Application.logMessageReceived -= OnPoliceLog;
         started = GymChaosVerifierClock.Now;
         suspended = false;
         killRequested = false;
@@ -216,8 +219,38 @@ public static class GymChaosPoliceVerifier
         }
     }
 
+    // A box dropped on the arrival road: the car must back up and retry, and
+    // arrive once the road is clear again. It never jumps past a blocker.
+    private static GameObject roadBlocker;
+    private static bool unstickObserved;
+
+    private static void TickRoadBlocker()
+    {
+        if (unstickObserved) return;
+        if (roadBlocker != null) return;
+        GymPoliceDirector director = GymPoliceDirector.ActiveInstance;
+        GameObject car = GameObject.Find("Police Car Arrival");
+        if (director == null || car == null || director.DispatchPhaseForVerification != "Driving") return;
+        roadBlocker = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        roadBlocker.name = "Police Verifier Road Blocker";
+        roadBlocker.transform.localScale = new Vector3(3f, 2f, 1f);
+        roadBlocker.transform.SetPositionAndRotation(
+            car.transform.position + car.transform.forward * 14f + Vector3.up, car.transform.rotation);
+        Application.logMessageReceived += OnPoliceLog;
+    }
+
+    private static void OnPoliceLog(string message, string trace, LogType type)
+    {
+        if (!message.StartsWith("GYMCHAOS_POLICE_CAR_UNSTICK", StringComparison.Ordinal)) return;
+        Application.logMessageReceived -= OnPoliceLog;
+        unstickObserved = true;
+        UnityEngine.Object.Destroy(roadBlocker);
+        Debug.Log("GYMCHAOS_POLICE_UNSTICK_OK reversed=True teleport=False");
+    }
+
     private static void TryValidateDispatch()
     {
+        TickRoadBlocker();
         officer = GymPoliceDirector.LastOfficer;
         if (officer == null || officer.IsDead)
         {
@@ -232,6 +265,10 @@ public static class GymChaosPoliceVerifier
                 "Dispatched policeman is missing GymPoliceOfficer or GymPoliceWeapon.");
         }
 
+        if (!unstickObserved)
+        {
+            throw new InvalidOperationException("Police car never hit the road blocker.");
+        }
         GymPoliceDirector director = GymPoliceDirector.ActiveInstance;
         ExternalRiggedCharacterVisual visual = officer.GetComponent<ExternalRiggedCharacterVisual>();
         SkinnedMeshRenderer policeMesh = visual != null ? visual.RuntimeRenderer : null;

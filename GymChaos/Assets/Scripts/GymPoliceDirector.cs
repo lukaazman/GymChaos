@@ -17,7 +17,14 @@ public sealed class GymPoliceDirector : MonoBehaviour
         GymVisitorVehicle.NormalDriveSpeed * 3f;
     private const float PoliceCarProbeRadius = 1.05f;
     private const float PoliceCarArrivalTimeout = 35f;
-    private const float PoliceCarBlockedSnapSeconds = 8f;
+    // Blocked this long, the car backs up and tries again; it never jumps.
+    private const float PoliceCarUnstickSeconds = 3f;
+    private const float PoliceCarReverseDistance = 3f;
+    private const float PoliceCarReverseSpeed = 3f;
+    private const int PoliceCarMaxUnsticks = 3;
+    private const float PoliceCarCornerSpeed = 8f;
+    private const float PoliceCarGearPause = 0.35f;
+    private const float PoliceCarNoseExtent = 1.75f;
     private const float PoliceCarGroundClearance = -0.01f;
     private const float OfficerHealthFraction = 2f / 3f;
     private const string PoliceSirenAsset =
@@ -245,6 +252,7 @@ public sealed class GymPoliceDirector : MonoBehaviour
         policeCarStopWithinRoadEnvelope = false;
         policeCarRouteOverlapCount = 0;
         maxRouteDeviation = 0f;
+        drivenPath = null;
         maxMeasuredCarSpeed = 0f;
         Vector3 direction = Vector3.ProjectOnPlane(currentRoute[1] - spawn, Vector3.up);
         Quaternion rotation = direction.sqrMagnitude > 0.01f
@@ -299,7 +307,10 @@ public sealed class GymPoliceDirector : MonoBehaviour
 
         dispatchPhase = DispatchPhase.Driving;
         yield return WaitForPoliceSiren(8f);
-        yield return MoveCarAlongRoute(currentRoute, true);
+        drivenPath = GymVisitorVehicle.CreateArrivalLegs(
+            currentRoute[0], currentRoute[1], currentRoute[2], currentRoute[3], currentRoute[4],
+            false, GymVisitorVehicle.MeasureRearAxle(policeCar.transform));
+        yield return MoveCarAlongLegs(drivenPath, false);
         if (policeCar == null)
         {
             CleanupDispatch();
@@ -463,9 +474,17 @@ public sealed class GymPoliceDirector : MonoBehaviour
         calmDeparture = true;
         dispatchPhase = DispatchPhase.Driving;
         yield return new WaitForSeconds(0.8f);
-        if (policeCar != null && currentRoute != null && currentRoute.Length >= 2)
+        if (policeCar != null && currentRoute != null && currentRoute.Length == 5)
         {
-            yield return MoveCarAlongRoute(currentRoute, false);
+            float y = currentRoute[0].y;
+            Vector3 stall = currentRoute[4];
+            drivenPath = GymVisitorVehicle.CreateDepartureLegs(
+                policeCar.transform.position, policeCar.transform.forward, stall, currentRoute[3],
+                SetY(GymOutdoorBuilder.VehicleDepartureRoadJunctionPoint, y),
+                SetY(GymOutdoorBuilder.VehicleDepartureRoadTurnPoint, y),
+                SetY(GymOutdoorBuilder.VehicleDepartureRoadSpawnPoint, y),
+                false, GymVisitorVehicle.MeasureRearAxle(policeCar.transform), out bool backOut);
+            yield return MoveCarAlongLegs(drivenPath, backOut);
         }
         Debug.Log("GYMCHAOS_POLICE_CAR_DEPARTED", this);
         if (rider != null)
@@ -839,25 +858,16 @@ public sealed class GymPoliceDirector : MonoBehaviour
         return true;
     }
 
-    private IEnumerator MoveCarAlongRoute(Vector3[] route, bool forward)
+    // The police car drives the same rear-axle manoeuvres as visitor cars.
+    private IEnumerator MoveCarAlongLegs(List<Vector3>[] legs, bool firstLegReverse)
     {
-        if (policeCar == null || route == null || route.Length < 2)
-        {
-            SetPoliceCarMoving(false);
-            yield break;
-        }
-
-        if (!forward)
-        {
-            List<Vector3> reversed = new List<Vector3>(route);
-            reversed.Reverse();
-            route = reversed.ToArray();
-        }
-
         SetPoliceCarMoving(true);
-        for (int i = 1; i < route.Length && policeCar != null; i++)
+        bool reverse = firstLegReverse;
+        for (int i = 0; i < legs.Length && policeCar != null; i++)
         {
-            yield return MoveCarTo(route[i]);
+            yield return MoveCarAlongPath(legs[i], reverse, i == legs.Length - 1);
+            if (i < legs.Length - 1) yield return new WaitForSeconds(PoliceCarGearPause);
+            reverse = !reverse;
         }
         SetPoliceCarMoving(false);
     }
@@ -1056,78 +1066,124 @@ public sealed class GymPoliceDirector : MonoBehaviour
         policeSirenLoadRoutine = null;
     }
 
-    private IEnumerator MoveCarTo(Vector3 destination)
+    private IEnumerator MoveCarAlongPath(List<Vector3> path, bool reverse, bool finalLeg)
     {
-        float blockedSince = -1f;
-        while (policeCar != null)
+        float[] lengths = new float[path.Count];
+        for (int i = 1; i < path.Count; i++)
         {
-            Vector3 planar = Vector3.ProjectOnPlane(
-                destination - policeCar.transform.position, Vector3.up);
-            if (planar.magnitude <= 0.12f)
+            lengths[i] = lengths[i - 1] + Vector3.Distance(path[i - 1], path[i]);
+        }
+        float total = lengths[path.Count - 1];
+        float rear = GymVisitorVehicle.MeasureRearAxle(policeCar.transform);
+        drivenRear = rear;
+        GymVehicleWheelSpinner spinner = policeCar.GetComponent<GymVehicleWheelSpinner>();
+        float topSpeed = reverse ? PoliceCarReverseSpeed : PoliceCarSpeed;
+        float progress = 0f;
+        float speed = 0f;
+        float steer = 0f;
+        float blockedSince = -1f;
+        float backUp = 0f;
+        int unsticks = 0;
+        while (policeCar != null && total - progress > 0.02f)
+        {
+            float dt = Mathf.Max(0f, Time.deltaTime);
+            Vector3 tangent = GymVisitorVehicle.PathTangent(path, lengths, progress);
+            if (backUp > 0f)
             {
-                policeCar.transform.position = SetY(
-                    destination, policeCarSupportY);
-                SamplePoliceCarRouteBounds();
-                yield break;
+                // Unstick: roll back along the same path, then try again.
+                float step = Mathf.Min(PoliceCarReverseSpeed * dt, backUp, progress);
+                Vector3 back = reverse ? tangent : -tangent;
+                if (step <= 0f || !HasClearCarSegment(back, step + 0.1f))
+                {
+                    backUp = 0f;
+                }
+                else
+                {
+                    progress -= step;
+                    backUp -= step;
+                    PlacePoliceCar(path, lengths, progress, reverse, rear);
+                }
+                speed = 0f;
+                yield return null;
+                continue;
             }
-
-            Vector3 direction = planar.normalized;
-            float totalStep = Mathf.Min(
-                PoliceCarSpeed * Mathf.Max(0f, Time.deltaTime),
-                planar.magnitude);
-            int substeps = Mathf.Max(1, Mathf.CeilToInt(totalStep / 0.40f));
-            float step = totalStep / substeps;
-            bool blocked = false;
-            for (int substep = 0; substep < substeps; substep++)
+            float remaining = total - progress;
+            float target = topSpeed;
+            float brakeAhead = speed * speed / 40f + 3f;
+            if (GymVisitorVehicle.IsInParkingLot(policeCar.transform.position) || Vector3.Angle(
+                tangent, GymVisitorVehicle.PathTangent(path, lengths, progress + brakeAhead)) > 5f)
             {
-                if (!HasClearCarSegment(direction, step + 0.1f))
+                target = Mathf.Min(target, PoliceCarCornerSpeed);
+            }
+            if (finalLeg) target = Mathf.Min(target, Mathf.Sqrt(2f * 8f * remaining) + 0.4f);
+            speed = Mathf.MoveTowards(speed, target, 30f * dt);
+            float totalStep = Mathf.Min(speed * dt, remaining);
+            int substeps = Mathf.Max(1, Mathf.CeilToInt(totalStep / 0.40f));
+            float substep = totalStep / substeps;
+            bool blocked = false;
+            for (int k = 0; k < substeps; k++)
+            {
+                tangent = GymVisitorVehicle.PathTangent(path, lengths, progress);
+                // On the open road the probe reaches past the nose.
+                float reach = GymVisitorVehicle.IsInParkingLot(policeCar.transform.position)
+                    ? 0f : PoliceCarNoseExtent;
+                if (!HasClearCarSegment(
+                        tangent, substep + 0.1f + reach, unsticks >= PoliceCarMaxUnsticks))
                 {
                     blocked = true;
                     break;
                 }
-
-                Vector3 next = policeCar.transform.position + direction * step;
-                next.y = policeCarSupportY;
-                policeCar.transform.position = next;
-                policeCar.transform.rotation = Quaternion.Slerp(
-                    policeCar.transform.rotation,
-                    Quaternion.LookRotation(direction, Vector3.up),
-                    10f * Mathf.Max(0f, Time.deltaTime));
+                Vector3 before = policeCar.transform.forward;
+                progress += substep;
+                PlacePoliceCar(path, lengths, progress, reverse, rear);
+                if (substep > 0.0005f)
+                {
+                    float yaw = Vector3.SignedAngle(before, policeCar.transform.forward, Vector3.up) *
+                        Mathf.Deg2Rad;
+                    float angle = Mathf.Atan(GymVisitorVehicle.Wheelbase * yaw /
+                        (reverse ? -substep : substep)) * Mathf.Rad2Deg;
+                    steer = Mathf.MoveTowards(steer, angle, 160f * dt / substeps);
+                }
                 SamplePoliceCarRouteBounds();
             }
-
+            if (spinner != null) spinner.SetSteer(steer);
             if (blocked)
             {
-                if (blockedSince < 0f)
+                speed = 0f;
+                if (blockedSince < 0f) blockedSince = Time.time;
+                // A person or car can hold the probe on the shared road. Back
+                // up along the route and retry, as often as it takes.
+                if (Time.time - blockedSince >= PoliceCarUnstickSeconds)
                 {
-                    blockedSince = Time.time;
-                }
-                // A person or car can hold the probe indefinitely on the shared
-                // road. Never strand the dispatch: after a long wait, finish
-                // this leg directly.
-                if (Time.time - blockedSince >= PoliceCarBlockedSnapSeconds)
-                {
-                    Debug.LogWarning(
-                        $"GYMCHAOS_POLICE_CAR_BLOCKED_SNAP blocker={lastLoggedCarBlocker} " +
-                        $"destination={destination}", this);
-                    policeCar.transform.SetPositionAndRotation(
-                        SetY(destination, policeCarSupportY),
-                        Quaternion.LookRotation(direction, Vector3.up));
-                    SamplePoliceCarRouteBounds();
-                    yield break;
+                    Debug.Log(
+                        $"GYMCHAOS_POLICE_CAR_UNSTICK blocker={lastLoggedCarBlocker} " +
+                        $"position={policeCar.transform.position}", this);
+                    backUp = PoliceCarReverseDistance;
+                    unsticks++;
+                    blockedSince = -1f;
                 }
                 yield return null;
                 continue;
             }
-
             blockedSince = -1f;
-            if (Time.deltaTime > 0.0001f)
+            if (dt > 0.0001f)
             {
-                maxMeasuredCarSpeed = Mathf.Max(
-                    maxMeasuredCarSpeed, totalStep / Time.deltaTime);
+                maxMeasuredCarSpeed = Mathf.Max(maxMeasuredCarSpeed, totalStep / dt);
             }
             yield return null;
         }
+    }
+
+    // Puts the rear axle at this point of the path; the nose follows it.
+    private void PlacePoliceCar(
+        List<Vector3> path, float[] lengths, float progress, bool reverse, float rear)
+    {
+        Vector3 tangent = GymVisitorVehicle.PathTangent(path, lengths, progress);
+        Vector3 facing = reverse ? -tangent : tangent;
+        Vector3 position = GymVisitorVehicle.SamplePath(path, lengths, progress) + facing * rear;
+        position.y = policeCarSupportY;
+        policeCar.transform.SetPositionAndRotation(
+            position, Quaternion.LookRotation(facing, Vector3.up));
     }
 
     // Seated drivers keep their hitboxes; they sit inside the car body.
@@ -1137,7 +1193,7 @@ public sealed class GymPoliceDirector : MonoBehaviour
         return fighter != null && fighter.IsInVehicleSeatMode;
     }
 
-    private bool HasClearCarSegment(Vector3 direction, float distance)
+    private bool HasClearCarSegment(Vector3 direction, float distance, bool peopleOnly = false)
     {
         if (policeCar == null)
         {
@@ -1159,6 +1215,13 @@ public sealed class GymPoliceDirector : MonoBehaviour
             if (collider == null ||
                 collider.transform.IsChildOf(policeCar.transform) ||
                 IsSeatedOccupant(collider))
+            {
+                continue;
+            }
+            // shortcut: after repeated retries a lasting object blocker is
+            // driven through, so a dispatch always ends; people still stop it.
+            if (peopleOnly && collider.GetComponentInParent<EnemyFighter>() == null &&
+                collider.GetComponentInParent<PlayerMovement>() == null)
             {
                 continue;
             }
@@ -1194,23 +1257,27 @@ public sealed class GymPoliceDirector : MonoBehaviour
         return true;
     }
 
-    // Largest planar distance of the sampled car position from the route
-    // polyline. Proves the car actually drove the visitor legs.
+    // Largest planar distance of the sampled car position from the rear-axle
+    // path built on the visitor legs. Proves the car actually drove them.
     private float maxRouteDeviation;
+    private List<Vector3>[] drivenPath;
+    private float drivenRear;
     public float PoliceCarMaxRouteDeviationForVerification => maxRouteDeviation;
 
     private void SampleRouteDeviation()
     {
-        if (policeCar == null || currentRoute == null || currentRoute.Length < 2)
+        if (policeCar == null || drivenPath == null)
         {
             return;
         }
-        Vector3 point = Vector3.ProjectOnPlane(policeCar.transform.position, Vector3.up);
+        Vector3 point = Vector3.ProjectOnPlane(
+            policeCar.transform.position - policeCar.transform.forward * drivenRear, Vector3.up);
         float best = float.PositiveInfinity;
-        for (int i = 1; i < currentRoute.Length; i++)
+        foreach (List<Vector3> leg in drivenPath)
+        for (int i = 1; i < leg.Count; i++)
         {
-            Vector3 a = Vector3.ProjectOnPlane(currentRoute[i - 1], Vector3.up);
-            Vector3 b = Vector3.ProjectOnPlane(currentRoute[i], Vector3.up);
+            Vector3 a = Vector3.ProjectOnPlane(leg[i - 1], Vector3.up);
+            Vector3 b = Vector3.ProjectOnPlane(leg[i], Vector3.up);
             Vector3 ab = b - a;
             float t = ab.sqrMagnitude > 0.0001f
                 ? Mathf.Clamp01(Vector3.Dot(point - a, ab) / ab.sqrMagnitude)

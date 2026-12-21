@@ -453,9 +453,9 @@ public static class GymChaosVehicleDepartureVerifier
         if (!requested && director != null)
         {
             VerifyLayoutAndRoad();
-            if (GymVisitorVehicle.SpawnSpacingForVerification < 7.4f ||
-                GymVisitorVehicle.SensorMaximumDistanceForVerification > 3.4f ||
-                GymVisitorVehicle.SensorHalfWidthForVerification > 1f ||
+            if (GymVisitorVehicle.SpawnSpacingForVerification < 7.4f * GymOutdoorBuilder.VehicleScale ||
+                GymVisitorVehicle.SensorMaximumDistanceForVerification > 3.4f * GymOutdoorBuilder.VehicleScale ||
+                GymVisitorVehicle.SensorHalfWidthForVerification > 1f * GymOutdoorBuilder.VehicleScale ||
                 GymVisitorVehicle.CrossingPredictionForVerification > 0.5f)
             {
                 throw new InvalidOperationException(
@@ -774,17 +774,24 @@ public static class GymChaosVehicleDepartureVerifier
     }
 
     private static float previousRouteAlignment = 1f;
+    private static bool lastRouteYielding;
 
     private static void SampleRouteQuality(GymVisitorAgent agent)
     {
         if (fighter == null || agent == null) return;
+        // A yield step starts and ends from a stop: not a turn.
+        if (agent.IsYieldingToVehicle != lastRouteYielding)
+        {
+            lastRouteYielding = agent.IsYieldingToVehicle;
+            lastRouteMotionDirection = Vector3.zero;
+        }
         Vector3 position = fighter.transform.position;
         if (!routeSampleInitialized)
         {
             routeSampleInitialized = true;
             lastRouteMotionSampleTime = Time.fixedUnscaledTime;
             lastRouteSamplePosition = position;
-            lastRouteTarget = agent.TravelTargetForVerification;
+            lastRouteTarget = agent.MovementTargetForVerification;
             return;
         }
 
@@ -799,7 +806,7 @@ public static class GymChaosVehicleDepartureVerifier
         {
             lastRouteMotionDirection = Vector3.zero;
             lastRouteMotionSampleTime = Time.fixedUnscaledTime;
-            lastRouteTarget = agent.TravelTargetForVerification;
+            lastRouteTarget = agent.MovementTargetForVerification;
             return;
         }
         if (displacement.sqrMagnitude < 0.0004f) return;
@@ -811,7 +818,7 @@ public static class GymChaosVehicleDepartureVerifier
             : displacement;
         if (physicsMotion.sqrMagnitude < 0.0004f) return;
         Vector3 motionDirection = physicsMotion.normalized;
-        Vector3 currentTarget = agent.TravelTargetForVerification;
+        Vector3 currentTarget = agent.MovementTargetForVerification;
         bool targetChanged = Vector3.ProjectOnPlane(
             currentTarget - lastRouteTarget, Vector3.up).sqrMagnitude > 0.01f;
         Vector3 toTarget = Vector3.ProjectOnPlane(
@@ -953,7 +960,8 @@ public static class GymChaosVehicleDepartureVerifier
         if (GameObject.Find("Path Outer Boundary Wall") != null)
             throw new InvalidOperationException(
                 "Visible path outer wall still closes the vehicle road opening.");
-        GameObject southOpeningWall = GameObject.Find("Path Outer Boundary Wall South");
+        // South of the road opening is the wall below the protein.com door.
+        GameObject southOpeningWall = GameObject.Find("Path Outer Boundary Wall Middle");
         GameObject northOpeningWall = GameObject.Find("Path Outer Boundary Wall North");
         GameObject playerBlocker = GameObject.Find("Outdoor Boundary - Path Outer");
         if (southOpeningWall == null || northOpeningWall == null || playerBlocker == null)
@@ -969,8 +977,8 @@ public static class GymChaosVehicleDepartureVerifier
             throw new InvalidOperationException(
                 "Invisible player blocker moved away from the demolished wall location.");
         string[] corridorWalls = {
-            "Visitor Road North Wall", "Visitor Road South Wall",
-            "Visitor Road North Wall After Bus Bay",
+            "Bus Bay West Pocket North Wall", "Visitor Road South Wall",
+            "Bus Bay East Pocket North Wall",
             "Visitor Road Corner East Wall", "Visitor Road Corner West Wall" };
         for (int i = 0; i < corridorWalls.Length; i++)
             if (GameObject.Find(corridorWalls[i]) == null)
@@ -989,8 +997,8 @@ public static class GymChaosVehicleDepartureVerifier
         Renderer roadRenderer = road != null ? road.GetComponent<Renderer>() : null;
         if (roadRenderer == null || roadRenderer.bounds.size.z < 7.5f)
             throw new InvalidOperationException("Two-lane road surface is not wide enough.");
-        if (GymOutdoorBuilder.VehicleRoadWidthForVerification < 7.5f ||
-            GymOutdoorBuilder.VehicleRoadWidthForVerification > 8.5f)
+        if (GymOutdoorBuilder.VehicleRoadWidthForVerification < 7.5f * GymOutdoorBuilder.VehicleScale ||
+            GymOutdoorBuilder.VehicleRoadWidthForVerification > 8.5f * GymOutdoorBuilder.VehicleScale)
             throw new InvalidOperationException(
                 $"Base traffic road is not a normal two-lane width: " +
                 $"{GymOutdoorBuilder.VehicleRoadWidthForVerification:F2}m.");

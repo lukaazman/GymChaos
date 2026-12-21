@@ -149,6 +149,18 @@ public static class GymChaosVisitorUnstickVerifier
                 return;
             }
 
+            // 0) Grazing the north end of the parking-side wall (a bus passenger
+            //    pushed there by another walker) must still leave a way to move.
+            Place(member.transform, gym.center + new Vector3(0f, 0f, -200f));
+            GameObject wall = GameObject.Find("Outdoor Boundary - Path Outer Middle");
+            Require(wall != null, "the path wall was not built");
+            Bounds wallBounds = wall.GetComponent<Collider>().bounds;
+            Vector3 corner = new Vector3(wallBounds.min.x, visitor.transform.position.y, wallBounds.max.z);
+            Vector3 doorQueue = new Vector3(168.35f, corner.y, 14.09f);
+            Place(visitor.transform, corner + new Vector3(-0.45f, 0f, 0.19f));
+            Require(visitor.ExteriorStepForVerification(doorQueue) != Vector3.zero,
+                $"wedged on the wall end at {visitor.transform.position} blocker={visitor.LastVisitorRouteBlocker}");
+
             // Park the member and the prop well away, then find an open lane.
             Place(member.transform, gym.center + new Vector3(0f, 0f, -200f));
             Place(prop.transform, gym.center + new Vector3(3f, 20f, -200f));
