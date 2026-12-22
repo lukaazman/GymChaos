@@ -152,7 +152,9 @@ public static class GymChaosDoorwayPriorityVerifier
                 IsolateNonRaceActors(entrant);
                 raceActorsIsolated = true;
             }
-            if (!exitStarted && entryAgent.IsAtDoorwayEntryQueueForVerification)
+            // The walker leaves the queue waypoint 0.55 m out: a 0.60 m trigger left a
+            // 5 cm window that slow frames stepped over, so the exit never started.
+            if (!exitStarted && entryAgent.IsWithinDoorwayEntryQueueForVerification(1.2f))
             {
                 if (!director.BeginCbumDepartureForVerification(out leaver, out exitVehicle))
                     throw new InvalidOperationException("Cbum exit could not be started at the inbound queue point.");

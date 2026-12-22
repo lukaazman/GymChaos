@@ -416,20 +416,13 @@ public sealed partial class GymVisitorAgent : MonoBehaviour
 		externalVehicleRouteVerification = false;
 		ResetDoorwayExitTracking();
 	}
-	public bool IsAtDoorwayEntryQueueForVerification
-	{
-		get
-		{
-			if (state != VisitorState.ApproachingGymFromVehicle ||
-				vehicleEntryWaypoints == null || vehicleEntryWaypoints.Length < 2 ||
-				vehicleEntryWaypointIndex != vehicleEntryWaypoints.Length - 2 || fighter == null)
-			{
-				return false;
-			}
-			return Vector3.ProjectOnPlane(
-				fighter.VisitorPhysicsPosition - travelTarget, Vector3.up).magnitude <= 0.60f;
-		}
-	}
+	public bool IsAtDoorwayEntryQueueForVerification => IsWithinDoorwayEntryQueueForVerification(0.60f);
+
+	public bool IsWithinDoorwayEntryQueueForVerification(float radius) =>
+		state == VisitorState.ApproachingGymFromVehicle && fighter != null &&
+		vehicleEntryWaypoints != null && vehicleEntryWaypoints.Length >= 2 &&
+		vehicleEntryWaypointIndex == vehicleEntryWaypoints.Length - 2 &&
+		Vector3.ProjectOnPlane(fighter.VisitorPhysicsPosition - travelTarget, Vector3.up).magnitude <= radius;
 
 	public string DoorwayRouteWaitOwnerForVerification
 	{
