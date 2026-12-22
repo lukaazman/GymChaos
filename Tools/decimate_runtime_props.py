@@ -6,9 +6,10 @@ Usage:
 The scanned props, vehicles, streetlight and radio are ~140k-triangle scans.
 They are small on screen, but every copy is drawn in the main view, in two
 shadow cascades and in the mirror. This writes a <name>_lod.glb next to each
-source in GymChaos/Assets/StreamingAssets/BodyBuilders. The source GLB is
+runtime name in GymChaos/Assets/StreamingAssets/BodyBuilders. The source GLB is
 never changed. Node names, hierarchy, origins (vehicle Wheel_* axles),
-materials and textures are kept; only triangle density drops.
+materials and textures are kept; only triangle density drops. Sources that do
+not ship with the game are read from Assets/BodyBuilders (see SOURCES).
 
 With --render it also writes before/after textured renders to
 Logs/agent/lod/<name>.png for a visual check.
@@ -25,6 +26,13 @@ from mathutils import Vector
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUNTIME = os.path.join(ROOT, "GymChaos", "Assets", "StreamingAssets", "BodyBuilders")
 RENDER_DIR = os.path.join(ROOT, "Logs", "agent", "lod")
+# Sources that do not ship with the game live in Assets/BodyBuilders.
+SOURCES = {f"items/{n}": f"items/{n}" for n in (
+    "blue_ball", "red_ball", "foam_roller", "paper_towel", "step_platform",
+    "yoga_roll_halfrolled", "yoga_roll_rolledout")}
+SOURCES.update({f"items/{n}": f"locker/{n}" for n in ("black_bag", "color_bag", "sink", "wooden_bench")})
+SOURCES["outside/streetlight"] = "outside/streetlight"
+SOURCES.update({f"vehicles/{n}": f"vehicles/cleaned/{n}" for n in ("Arnold_Hummer", "Davie_Bus", "Policecar")})
 
 # Target triangles for the whole file. Small objects keep full detail.
 TARGETS = {
@@ -62,7 +70,8 @@ def import_glb(path):
 
 
 def decimate_file(name, render):
-    source = os.path.join(RUNTIME, name + ".glb")
+    source = (os.path.join(ROOT, "Assets", "BodyBuilders", SOURCES[name] + ".glb")
+              if name in SOURCES else os.path.join(RUNTIME, name + ".glb"))
     target_path = os.path.join(RUNTIME, name + "_lod.glb")
     meshes = import_glb(source)
     before = sum(triangle_count(o) for o in meshes)
