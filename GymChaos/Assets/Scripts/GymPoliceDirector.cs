@@ -13,7 +13,7 @@ public sealed class GymPoliceDirector : MonoBehaviour
 {
     private static string PoliceCarAsset => GymVisualStyle.VehicleAsset(BodybuilderIdentity.Policeman, "BodyBuilders/vehicles/Policecar_lod.glb");
     private const float PoliceCarTargetLength = 4.0f * GymOutdoorBuilder.VehicleScale * GymOutdoorBuilder.CarSizeBoost;
-    private const float PoliceCarSpeed =
+    internal const float PoliceCarSpeed =
         GymVisitorVehicle.NormalDriveSpeed * 3f;
     private const float PoliceCarProbeRadius = 1.05f;
     private const float PoliceCarArrivalTimeout = 35f;
@@ -91,6 +91,9 @@ public sealed class GymPoliceDirector : MonoBehaviour
     /// <summary>Police still angry with the player: dispatched, the officer (once out of the car) not dead, and not already driving off calm.</summary>
     public static bool IsPoliceThreat => IsDispatchActive && !instance.calmDeparture && (LastOfficer == null || !LastOfficer.IsDead);
     public static GymPoliceDirector ActiveInstance => instance;
+    // The cruiser once loaded, and whether it is driving (road barriers).
+    internal GameObject PoliceCar => policeCarReady ? policeCar : null;
+    internal bool IsCarDriving => policeCarMoving;
     public static EnemyFighter LastOfficer { get; private set; }
     public static Transform LastKillerTarget { get; private set; }
     public static float LastOfficerHealth { get; private set; }

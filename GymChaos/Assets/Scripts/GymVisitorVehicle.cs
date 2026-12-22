@@ -210,6 +210,16 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     public bool HasMountedRider => mountedRider != null;
     public static bool IsGroundTrafficActive => activeGroundTraffic.Count > 0;
     internal static IReadOnlyList<GymVisitorVehicle> ActiveGroundTraffic => activeGroundTraffic;
+    // Every vehicle in the scene, parked and flying ones too (road barriers).
+    // A net guest disables this component, so the list follows the object.
+    private static readonly List<GymVisitorVehicle> all = new List<GymVisitorVehicle>();
+    internal static IReadOnlyList<GymVisitorVehicle> All => all;
+    internal bool IsArriving => IsDriving && drivingIntoParking;
+    // Local box of the body; a race visual (a net guest's stand-in too) has no collider.
+    private Bounds measuredBody;
+    internal Bounds BodyBox => TryGetComponent(out BoxCollider box)
+        ? new Bounds(box.center, box.size)
+        : measuredBody;
     public bool HasPhysicalCollider => GetComponent<BoxCollider>() != null &&
         GetComponent<Rigidbody>() != null;
     public bool HasOriginalTexture
@@ -2284,8 +2294,11 @@ public sealed class GymVisitorVehicle : MonoBehaviour
 
     private void OnDestroy()
     {
+        all.Remove(this);
         if (hornClip != null) Destroy(hornClip);
     }
+
+    private void Awake() => all.Add(this);
 
     private void OnDisable()
     {
@@ -2679,14 +2692,16 @@ public sealed class GymVisitorVehicle : MonoBehaviour
 
     private void AddPhysicalBody(GameObject visual)
     {
+        Bounds localBounds = default;
+        bool measured = visual != null && TryGetOrientedLocalBounds(visual, transform, out localBounds);
+        if (measured) measuredBody = localBounds;
         if (raceVisual)
         {
             // The race kart sphere owns the physics; keep only the shadow proxy.
             if (visual != null) GymShadowProxy.Apply(visual);
             return;
         }
-        if (visual == null ||
-            !TryGetOrientedLocalBounds(visual, transform, out Bounds localBounds))
+        if (!measured)
         {
             return;
         }
