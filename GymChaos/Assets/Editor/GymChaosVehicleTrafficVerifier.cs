@@ -31,6 +31,22 @@ public static class GymChaosVehicleTrafficVerifier
     private static Vector3 minimumFirstPosition;
     private static Vector3 minimumSecondPosition;
     private static double nextPedestrianSampleAt;
+    // Meet: the departure starts when the arrival is this far (x) outward of
+    // the leaving car's bay, so the two routes cross in the lot. Gap 0: the
+    // departure is already under way when the arrival starts, and something
+    // holds it up where it drives along the arrival lane (north bays do).
+    private static readonly (int leave, int arrive, float gap)[] meets =
+        { (3, 0, 13f), (3, 0, 18f), (3, 0, 24f), (3, 0, 32f), (3, 0, 0f) };
+    // East bays: two neighbours leave half a second apart, in both orders.
+    private static readonly int[] eastFirstSlots = { 4, 5 };
+    private static int trial;
+    private static GameObject hold;
+    private static double holdPlacedAt;
+    private static bool seated;
+    private static bool departureStarted;
+    private static double movedAt;
+    private static Vector3 lastFirstPosition;
+    private static Vector3 lastSecondPosition;
 
     [InitializeOnLoadMethod]
     private static void ResumeAfterReload()
@@ -71,6 +87,7 @@ public static class GymChaosVehicleTrafficVerifier
         minimumFirstPosition = Vector3.zero;
         minimumSecondPosition = Vector3.zero;
         nextPedestrianSampleAt = 0d;
+        trial = 0;
     }
 
     private static void PlayModeChanged(PlayModeStateChange change)
@@ -103,10 +120,14 @@ public static class GymChaosVehicleTrafficVerifier
                 case 1: TickArrivalConvoy(); break;
                 case 2: BeginBidirectionalTraffic(); break;
                 case 3: TickBidirectionalTraffic(); break;
-                case 4: BeginPedestrianYield(); break;
-                case 5: TickPedestrianYield(); break;
+                case 4: BeginMeet(); break;
+                case 5: TickMeet(); break;
+                case 6: BeginEastPair(); break;
+                case 7: TickEastPair(); break;
+                case 8: BeginPedestrianYield(); break;
+                case 9: TickPedestrianYield(); break;
             }
-            if (Now - started > 90d)
+            if (Now - started > 200d)
                 throw new InvalidOperationException("Vehicle traffic verification timed out at phase " + phase + ".");
         }
         catch (Exception exception)
@@ -185,6 +206,152 @@ public static class GymChaosVehicleTrafficVerifier
                 $"secondBlocker={second?.LastTrafficBlockerForVerification}.");
     }
 
+    private static void BeginMeet()
+    {
+        DisableSceneVehicles();
+        first = GymVisitorVehicle.Create(BodybuilderIdentity.JayCutler, meets[trial].leave, null, true);
+        second = GymVisitorVehicle.Create(BodybuilderIdentity.Cbum, meets[trial].arrive, null, true);
+        firstDone = secondDone = seated = departureStarted = false;
+        minimumSeparation = float.PositiveInfinity;
+        phase = 5;
+        phaseStarted = Now;
+    }
+
+    // A car leaving its bay and one arriving, both with seated drivers, must
+    // both finish: neither may stop for the other for good, nor drive into it.
+    private static void TickMeet()
+    {
+        if (!seated)
+        {
+            seated = Seat(first, BodybuilderIdentity.JayCutler) && Seat(second, BodybuilderIdentity.Cbum);
+            if (!seated)
+            {
+                if (Now - phaseStarted > 8d)
+                    throw new InvalidOperationException("Meet drivers could not be seated.");
+                return;
+            }
+            departureStarted = meets[trial].gap <= 0f;
+            if (departureStarted)
+            {
+                first.DriveOut(() => firstDone = true);
+                PlaceHold();
+            }
+            second.DriveIn(() => secondDone = true);
+            ResetMovement();
+            return;
+        }
+        if (!departureStarted)
+        {
+            if (second.transform.position.x > first.transform.position.x + meets[trial].gap) return;
+            departureStarted = true;
+            first.DriveOut(() => firstDone = true);
+            ResetMovement();
+        }
+        if (hold != null && (Now - holdPlacedAt) * TimeScale >= 10d) UnityEngine.Object.Destroy(hold);
+        if (firstDone && secondDone)
+        {
+            Debug.Log($"GYMCHAOS_VEHICLE_MEET_OK gap={meets[trial].gap} minimum={minimumSeparation:F2} " +
+                $"at={minimumFirstPosition} other={minimumSecondPosition}");
+            first.ReleaseDriver();
+            second.ReleaseDriver();
+            foreach (EnemyFighter fighter in UnityEngine.Object.FindObjectsByType<EnemyFighter>(
+                         FindObjectsSortMode.None))
+                if (fighter.Identity == BodybuilderIdentity.JayCutler ||
+                    fighter.Identity == BodybuilderIdentity.Cbum) fighter.gameObject.SetActive(false);
+            CleanupVehicles();
+            trial++;
+            phase = trial < meets.Length ? 4 : 6;
+            if (phase == 6) trial = 0;
+            return;
+        }
+        if (!firstDone && !secondDone && first.IsDriving && second.IsDriving &&
+            PlanarDistance(first.transform.position, second.transform.position) < 2.75f)
+            throw new InvalidOperationException(
+                $"Meet cars overlapped gap={meets[trial].gap} leaving={first.transform.position} " +
+                $"arriving={second.transform.position}.");
+        TrackConcurrentTraffic();
+        FailIfStuck("Meet gap=" + meets[trial].gap);
+    }
+
+    // Something with a body in the lane, just inside the lot mouth.
+    private static void PlaceHold()
+    {
+        hold = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        hold.name = "Meet Hold";
+        hold.AddComponent<Rigidbody>().isKinematic = true;
+        hold.transform.position = new Vector3(GymOutdoorBuilder.ParkingBounds.max.x - 4f,
+            first.transform.position.y + 0.8f, first.AislePointForVerification.z + 1.1f);
+        hold.transform.localScale = new Vector3(0.6f, 1.6f, 0.6f);
+        holdPlacedAt = Now;
+    }
+
+    private static void BeginEastPair()
+    {
+        DisableSceneVehicles();
+        int slot = eastFirstSlots[trial];
+        first = GymVisitorVehicle.Create(BodybuilderIdentity.Zyzz, slot, null, true);
+        second = GymVisitorVehicle.Create(BodybuilderIdentity.Cbum, 9 - slot, null, true);
+        firstDone = secondDone = departureStarted = false;
+        first.DriveOut(() => firstDone = true);
+        ResetMovement();
+        phase = 7;
+        phaseStarted = Now;
+    }
+
+    private static void TickEastPair()
+    {
+        if (!departureStarted && (Now - phaseStarted) * TimeScale >= 0.5d)
+        {
+            departureStarted = true;
+            second.DriveOut(() => secondDone = true);
+        }
+        if (firstDone && secondDone)
+        {
+            Debug.Log($"GYMCHAOS_VEHICLE_EAST_PAIR_OK firstSlot={eastFirstSlots[trial]}");
+            CleanupVehicles();
+            trial++;
+            phase = trial < eastFirstSlots.Length ? 6 : 8;
+            return;
+        }
+        FailIfStuck("East pair firstSlot=" + eastFirstSlots[trial]);
+    }
+
+    private static bool Seat(GymVisitorVehicle vehicle, BodybuilderIdentity identity)
+    {
+        foreach (EnemyFighter fighter in UnityEngine.Object.FindObjectsByType<EnemyFighter>(
+                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (fighter.Identity != identity) continue;
+            if (fighter.IsSeatedInVehicle) return true;
+            fighter.gameObject.SetActive(true);
+            return vehicle.TrySeatArrivingDriver(fighter);
+        }
+        return false;
+    }
+
+    private static void ResetMovement()
+    {
+        movedAt = Now;
+        lastFirstPosition = first.transform.position;
+        lastSecondPosition = second.transform.position;
+    }
+
+    // Stuck: neither car has moved for a while, or one crawls past the limit.
+    private static void FailIfStuck(string label)
+    {
+        if (PlanarDistance(first.transform.position, lastFirstPosition) > 0.1f ||
+            PlanarDistance(second.transform.position, lastSecondPosition) > 0.1f)
+        {
+            ResetMovement();
+        }
+        if ((Now - movedAt) * TimeScale < 8d && Now - phaseStarted < 28d) return;
+        throw new InvalidOperationException(
+            $"{label} deadlocked firstDone={firstDone} firstPos={first.transform.position} " +
+            $"firstBlocker={first.LastTrafficBlockerForVerification} secondDone={secondDone} " +
+            $"secondPos={second.transform.position} " +
+            $"secondBlocker={second.LastTrafficBlockerForVerification}.");
+    }
+
     private static void BeginPedestrianYield()
     {
         firstDone = false;
@@ -240,7 +407,7 @@ public static class GymChaosVehicleTrafficVerifier
         }
         Physics.SyncTransforms();
         first.DriveIn(() => firstDone = true);
-        phase = 5;
+        phase = 9;
         phaseStarted = Now;
     }
 
@@ -273,7 +440,7 @@ public static class GymChaosVehicleTrafficVerifier
                     $"audioMutedInside={audioMutedInsideObserved}.");
             Debug.Log(
                 "GYMCHAOS_VEHICLE_TRAFFIC_OK arrivalConvoy=True spawnSeparated=True " +
-                "bidirectional=True oppositeLaneIgnored=True pedestrianYield=True " +
+                "bidirectional=True oppositeLaneIgnored=True meet=True eastPair=True pedestrianYield=True " +
                 "pedestrianRouteResumed=True audioMutedInside=True");
             CleanupVehicles();
             if (pedestrian != null) UnityEngine.Object.Destroy(pedestrian);
