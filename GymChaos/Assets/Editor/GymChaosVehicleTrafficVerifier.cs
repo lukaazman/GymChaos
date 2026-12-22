@@ -39,6 +39,15 @@ public static class GymChaosVehicleTrafficVerifier
         { (3, 0, 13f), (3, 0, 18f), (3, 0, 24f), (3, 0, 32f), (3, 0, 0f) };
     // East bays: two neighbours leave half a second apart, in both orders.
     private static readonly int[] eastFirstSlots = { 4, 5 };
+    // Walker start points relative to the car's progress along the aisle.
+    private static readonly (float carX, Vector3 walker)[] walkerCrosses =
+    {
+        (156f, new Vector3(166.65f, -0.15f, 28.0f)),
+        (159f, new Vector3(166.65f, -0.15f, 28.6f)),
+        (159f, new Vector3(166.65f, -0.15f, 27.2f)),
+        (161f, new Vector3(166.65f, -0.15f, 25.1f)),
+    };
+    private static float carHeldSince;
     private static int trial;
     private static GameObject hold;
     private static double holdPlacedAt;
@@ -124,10 +133,12 @@ public static class GymChaosVehicleTrafficVerifier
                 case 5: TickMeet(); break;
                 case 6: BeginEastPair(); break;
                 case 7: TickEastPair(); break;
-                case 8: BeginPedestrianYield(); break;
-                case 9: TickPedestrianYield(); break;
+                case 8: BeginWalkerCross(); break;
+                case 9: TickWalkerCross(); break;
+                case 10: BeginPedestrianYield(); break;
+                case 11: TickPedestrianYield(); break;
             }
-            if (Now - started > 200d)
+            if (Now - started > 320d)
                 throw new InvalidOperationException("Vehicle traffic verification timed out at phase " + phase + ".");
         }
         catch (Exception exception)
@@ -311,6 +322,7 @@ public static class GymChaosVehicleTrafficVerifier
             CleanupVehicles();
             trial++;
             phase = trial < eastFirstSlots.Length ? 6 : 8;
+            if (phase == 8) trial = 0;
             return;
         }
         FailIfStuck("East pair firstSlot=" + eastFirstSlots[trial]);
@@ -352,13 +364,68 @@ public static class GymChaosVehicleTrafficVerifier
             $"secondBlocker={second.LastTrafficBlockerForVerification}.");
     }
 
-    private static void BeginPedestrianYield()
+    // A walker heading for their car meets a car leaving the lot: the walker
+    // steps aside, and neither may then stand waiting for the other.
+    private static void BeginWalkerCross()
     {
-        firstDone = false;
-        yieldingObserved = false;
-        stoppedObserved = false;
-        resumedObserved = false;
-        audioMutedInsideObserved = false;
+        MovePlayerInside();
+        DisableSceneVehicles();
+        first = GymVisitorVehicle.Create(BodybuilderIdentity.Cbum, 4, null, true);
+        second = GymVisitorVehicle.Create(BodybuilderIdentity.Arnold, 2, null, true);
+        firstDone = departureStarted = false;
+        first.DriveOut(() => firstDone = true);
+        phase = 9;
+        phaseStarted = Now;
+    }
+
+    private static void TickWalkerCross()
+    {
+        if (!departureStarted)
+        {
+            if (first.transform.position.x < walkerCrosses[trial].carX) return;
+            departureStarted = true;
+            CreateWalker(walkerCrosses[trial].walker);
+            phaseStarted = Now;
+            carHeldSince = -1f;
+            return;
+        }
+        // Game time: a walker who steps aside needs about a second, so a car
+        // standing much longer means the yield point is still in its way.
+        if (first.IsDriving && first.CurrentDriveSpeedForVerification < 0.12f &&
+            first.LastTrafficBlockerForVerification == pedestrian.name)
+        {
+            if (carHeldSince < 0f) carHeldSince = Time.time;
+            if (Time.time - carHeldSince > 4f)
+                throw new InvalidOperationException(
+                    $"Leaving car held by a walker who stepped aside trial={trial} car={first.transform.position} " +
+                    $"walker={pedestrianFighter.VisitorPhysicsPosition} yielding={pedestrianAgent.IsYieldingToVehicle} " +
+                    $"carForward={first.transform.forward} source={first.CurrentRouteClearanceSourceForVerification}.");
+        }
+        else carHeldSince = -1f;
+        if (Now >= nextPedestrianSampleAt)
+        {
+            nextPedestrianSampleAt = Now + 1d;
+            Debug.Log($"GYMCHAOS_VEHICLE_WALKER_SAMPLE car={first?.transform.position} blocker={first?.LastTrafficBlockerForVerification} " +
+                $"walker={pedestrianFighter.VisitorPhysicsPosition} yielding={pedestrianAgent.IsYieldingToVehicle} " +
+                $"yields={pedestrianAgent.VehicleYieldCountForVerification} reached={pedestrianAgent.HasReachedVehicle}");
+        }
+        if (firstDone && pedestrianAgent.HasReachedVehicle)
+        {
+            Debug.Log($"GYMCHAOS_VEHICLE_WALKER_CROSS_OK trial={trial} yields={pedestrianAgent.VehicleYieldCountForVerification}");
+            DestroyWalker();
+            CleanupVehicles();
+            trial++;
+            phase = trial < walkerCrosses.Length ? 8 : 10;
+        }
+        else if ((Now - phaseStarted) * TimeScale > 40d)
+            throw new InvalidOperationException(
+                $"Walker and leaving car deadlocked trial={trial} carDone={firstDone} car={first?.transform.position} " +
+                $"carBlocker={first?.LastTrafficBlockerForVerification} walker={pedestrianFighter.VisitorPhysicsPosition} " +
+                $"walkerReached={pedestrianAgent.HasReachedVehicle} walkerBlocker={pedestrianFighter.LastVisitorRouteBlocker}.");
+    }
+
+    private static void MovePlayerInside()
+    {
         // The neutral save runs the tutorial, which wakes the player outside the
         // doors; this contract is about a player who is inside the gym.
         PlayerMovement player = UnityEngine.Object.FindAnyObjectByType<PlayerMovement>();
@@ -369,45 +436,26 @@ public static class GymChaosVehicleTrafficVerifier
             player.transform.position = GymDoorway.Instance.InteriorPoint;
             if (controller != null) controller.enabled = true;
         }
+    }
+
+    private static void BeginPedestrianYield()
+    {
+        firstDone = false;
+        yieldingObserved = false;
+        stoppedObserved = false;
+        resumedObserved = false;
+        audioMutedInsideObserved = false;
+        MovePlayerInside();
         DisableSceneVehicles();
         first = GymVisitorVehicle.Create(BodybuilderIdentity.Cbum, 4, null, false);
         second = GymVisitorVehicle.Create(BodybuilderIdentity.Arnold, 2, null, true);
         Vector3 direction = Vector3.ProjectOnPlane(
             first.ArrivalRoadTurnPointForVerification - first.RoadPointForVerification,
             Vector3.up).normalized;
-        pedestrian = new GameObject("Traffic Verifier Pedestrian");
-        pedestrian.layer = EnemyFighter.EnemyCollisionLayer;
-        pedestrian.name = "Traffic Verifier Pedestrian";
-        pedestrian.transform.position = first.RoadPointForVerification + direction * 4.1f;
-        CapsuleCollider collider = pedestrian.AddComponent<CapsuleCollider>();
-        collider.center = new Vector3(0f, 1.15f, 0f);
-        collider.height = 2.3f;
-        collider.radius = 0.48f;
-        Rigidbody body = pedestrian.AddComponent<Rigidbody>();
-        body.mass = 85f;
-        body.linearDamping = 1.5f;
-        body.angularDamping = 0.5f;
-        pedestrianFighter = pedestrian.AddComponent<EnemyFighter>();
-        pedestrianFighter.Configure(
-            BodybuilderIdentity.JayCutler, null, 60f, false);
-        pedestrianAgent = pedestrian.AddComponent<GymVisitorAgent>();
-        pedestrianAgent.Configure(pedestrianFighter);
-        pedestrianFighter.AttachVisitorAgent(pedestrianAgent);
-        pedestrianAgent.PrepareVehicleYieldVerification();
-        // Only one visitor may hold the shared parking connector. An ambient
-        // visitor still walking it (timing-dependent, more likely under
-        // parallel lanes) made the approach refuse to start; clear the scene.
-        string connectorHolders = ClearSharedConnectorVisitors(pedestrianAgent);
-        if (!pedestrianAgent.BeginVehicleApproach(
-                second.PassengerPoint, second.BoardingReachDistance))
-        {
-            throw new InvalidOperationException(
-                "Traffic verifier pedestrian could not start its external route: " +
-                $"canDeactivate={pedestrianAgent.CanDeactivate} cleared=[{connectorHolders}].");
-        }
+        CreateWalker(first.RoadPointForVerification + direction * 4.1f);
         Physics.SyncTransforms();
         first.DriveIn(() => firstDone = true);
-        phase = 9;
+        phase = 11;
         phaseStarted = Now;
     }
 
@@ -440,13 +488,10 @@ public static class GymChaosVehicleTrafficVerifier
                     $"audioMutedInside={audioMutedInsideObserved}.");
             Debug.Log(
                 "GYMCHAOS_VEHICLE_TRAFFIC_OK arrivalConvoy=True spawnSeparated=True " +
-                "bidirectional=True oppositeLaneIgnored=True meet=True eastPair=True pedestrianYield=True " +
+                "bidirectional=True oppositeLaneIgnored=True meet=True eastPair=True pedestrianYield=True walkerCross=True " +
                 "pedestrianRouteResumed=True audioMutedInside=True");
             CleanupVehicles();
-            if (pedestrian != null) UnityEngine.Object.Destroy(pedestrian);
-            pedestrian = null;
-            pedestrianFighter = null;
-            pedestrianAgent = null;
+            DestroyWalker();
             SessionState.EraseBool(RequestedKey);
             GymChaosVerifierExit.Quit(0);
         }
@@ -462,6 +507,49 @@ public static class GymChaosVehicleTrafficVerifier
                 $"audioMutedInside={audioMutedInsideObserved} " +
                 $"vehicleSpeed={first?.CurrentDriveSpeedForVerification:F2} " +
                 $"blocker={first?.LastTrafficBlockerForVerification}.");
+    }
+
+    // A visitor on foot walking to the car parked in `second`.
+    private static void CreateWalker(Vector3 position)
+    {
+        pedestrian = new GameObject("Traffic Verifier Pedestrian");
+        pedestrian.layer = EnemyFighter.EnemyCollisionLayer;
+        pedestrian.name = "Traffic Verifier Pedestrian";
+        pedestrian.transform.position = position;
+        CapsuleCollider collider = pedestrian.AddComponent<CapsuleCollider>();
+        collider.center = new Vector3(0f, 1.15f, 0f);
+        collider.height = 2.3f;
+        collider.radius = 0.48f;
+        Rigidbody body = pedestrian.AddComponent<Rigidbody>();
+        body.mass = 85f;
+        body.linearDamping = 1.5f;
+        body.angularDamping = 0.5f;
+        pedestrianFighter = pedestrian.AddComponent<EnemyFighter>();
+        pedestrianFighter.Configure(
+            BodybuilderIdentity.JayCutler, null, 60f, false);
+        pedestrianAgent = pedestrian.AddComponent<GymVisitorAgent>();
+        pedestrianAgent.Configure(pedestrianFighter);
+        pedestrianFighter.AttachVisitorAgent(pedestrianAgent);
+        pedestrianAgent.PrepareVehicleYieldVerification();
+        // Only one visitor may hold the shared parking connector. An ambient
+        // visitor still walking it (timing-dependent, more likely under
+        // parallel lanes) made the approach refuse to start; clear the scene.
+        string connectorHolders = ClearSharedConnectorVisitors(pedestrianAgent);
+        if (!pedestrianAgent.BeginVehicleApproach(
+                second.PassengerPoint, second.BoardingReachDistance))
+        {
+            throw new InvalidOperationException(
+                "Traffic verifier pedestrian could not start its external route: " +
+                $"canDeactivate={pedestrianAgent.CanDeactivate} cleared=[{connectorHolders}].");
+        }
+    }
+
+    private static void DestroyWalker()
+    {
+        if (pedestrian != null) UnityEngine.Object.Destroy(pedestrian);
+        pedestrian = null;
+        pedestrianFighter = null;
+        pedestrianAgent = null;
     }
 
     private static void TrackConcurrentTraffic()

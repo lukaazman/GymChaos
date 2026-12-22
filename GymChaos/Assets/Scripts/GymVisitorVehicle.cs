@@ -88,6 +88,8 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     // Direction the body is moving in: its nose, or its tail while reversing.
     private Vector3 travelDirection = Vector3.forward;
     private bool drivingReverse;
+    private List<Vector3> followedPath;
+    private int followedSegment;
     private int trafficOrder;
     private readonly RaycastHit[] roadHits = new RaycastHit[48];
     private readonly Collider[] nearPeople = new Collider[48];
@@ -760,8 +762,12 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         float progress = 0f;
         followingAuthoredPath = true;
         drivingReverse = reverse;
+        followedPath = path;
         while (total - progress > reach)
         {
+            followedSegment = 1;
+            while (followedSegment < path.Count - 1 && lengths[followedSegment] <= progress)
+                followedSegment++;
             if (RaceSkip)
             {
                 // Race: the car finishes its route unseen.
@@ -813,10 +819,33 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         }
         followingAuthoredPath = false;
         drivingReverse = false;
+        followedPath = null;
         if (park && UsesRoadsideBusRoute)
         {
             transform.position = path[path.Count - 1];
         }
+    }
+
+    // A place to step aside to: off the sensor ray, both now and from every
+    // later point of this leg. The ray looks straight ahead, so on a bend it
+    // reaches past the path, and a yielding walker on it stops the car.
+    public bool IsClearYieldPoint(Vector3 point)
+    {
+        if (!IsPedestrianClearForYield(point)) return false;
+        if (followedPath == null) return true;
+        float keepOut = ForwardSensorHalfWidth + 1.15f;
+        for (int i = followedSegment; i < followedPath.Count; i++)
+        {
+            Vector3 start = followedPath[i - 1];
+            Vector3 along = Vector3.ProjectOnPlane(followedPath[i] - start, Vector3.up);
+            if (along.sqrMagnitude < 0.0001f) continue;
+            Vector3 offset = Vector3.ProjectOnPlane(point - start, Vector3.up);
+            // Nose plus sensor range, measured from the rear-axle path.
+            float t = Mathf.Clamp(Vector3.Dot(offset, along.normalized),
+                0f, along.magnitude + 2f * ForwardSensorMaximumDistance);
+            if ((offset - along.normalized * t).sqrMagnitude < keepOut * keepOut) return false;
+        }
+        return true;
     }
 
     private float AdvancePathStep(
