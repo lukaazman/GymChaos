@@ -7,7 +7,8 @@ with the original, uncleaned files (Logs/agent/texture_backup_20261008).
 <npz_dir> holds <name>.npz UV dumps of the FBX models (Tools/dump_mesh_uvs.py).
 Results are written into GymChaos/Assets. The jolly cap back is repainted
 after cleaning (Tools/fix_jolly_cap_back.py) and Jay's red skin cast is
-corrected (Tools/fix_jay_skin.py).
+corrected (Tools/fix_jay_skin.py). Scans that ship only as _lod.glb have their
+originals, already cleaned, in Assets/BodyBuilders; they are not listed here.
 """
 
 import os
@@ -39,18 +40,11 @@ PNG += [(f"v_{n}", f"Resources/Vehicles/Textures/{t}.png", f"v_{n}", STRONG)
                      ("jay", "jaycutler_vehicle"), ("goku", "goku_vehicle"), ("ronnie", "ronnie_vehicle")]]
 SA = "StreamingAssets/BodyBuilders/"
 GLB = [("suit", SA + "manwithsuit1.glb", SUIT)]
-GLB += [(n, SA + p, STRONG) for n, p in [
-    ("hummer", "vehicles/Arnold_Hummer.glb"), ("bus", "vehicles/Davie_Bus.glb"), ("police", "vehicles/Policecar.glb")]]
 # bullet.glb is a 256 px hand-made texture with large faces: the face pass
 # turns its specular highlights into blocky smears, so it is not cleaned.
 GLB += [(n, SA + p, []) for n, p in [
-    ("black_bag", "items/black_bag.glb"), ("blue_ball", "items/blue_ball.glb"), ("bullet", "items/bullet.glb"),
-    ("color_bag", "items/color_bag.glb"), ("foam_roller", "items/foam_roller.glb"), ("glock17", "items/glock17.glb"),
-    ("paper_towel", "items/paper_towel.glb"), ("red_ball", "items/red_ball.glb"), ("sink", "items/sink.glb"),
-    ("step", "items/step_platform.glb"), ("toilet", "items/toilet.glb"), ("bench", "items/wooden_bench.glb"),
-    ("yoga_half", "items/yoga_roll_halfrolled.glb"), ("yoga_out", "items/yoga_roll_rolledout.glb"),
-    ("bush1", "outside/bush1.glb"), ("bush2", "outside/bush2.glb"), ("streetlight", "outside/streetlight.glb"),
-    ("tree1", "outside/tree1.glb"), ("tree2", "outside/tree2.glb"), ("radio", "sound/radio.glb"),
+    ("bullet", "items/bullet.glb"), ("glock17", "items/glock17.glb"),
+    ("toilet", "items/toilet.glb"), ("radio", "sound/radio.glb"),
     ("baseball", "wearables/baseball_cap.glb"), ("beanie", "wearables/beanie.glb"),
     ("bucket", "wearables/bucket_hat.glb"), ("headband", "wearables/headband.glb"), ("jolly", "wearables/jolly_cap.glb"),
 ]]
@@ -93,7 +87,6 @@ def main(pristine, npz_dir):
     run([cleaner, "glb", suit_glb, suit_glb] + chest)
     run([cleaner, "png", os.path.join(npz_dir, "suit_fbx.npz"), suit_png, suit_png] + chest)
     police = os.path.join(TOOLS, "fix_police_taillights.py")
-    run([police, "glb", os.path.join(ASSETS, SA + "vehicles/Policecar.glb"), os.path.join(ASSETS, SA + "vehicles/Policecar.glb")])
     ronnie_car = os.path.join(ASSETS, "Resources/Vehicles/Textures/ronnie_vehicle.png")
     run([police, "png", ronnie_car, ronnie_car])
     # last: light lint texels on dark clothing of every character (heads protected)
