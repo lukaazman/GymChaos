@@ -602,7 +602,7 @@ public static class GymChaosRoadBarrierVerifier
         new Convoy { Name = "arrive-east-bays", Identities = new[] { BodybuilderIdentity.Cbum, BodybuilderIdentity.Zyzz },
             Slots = new[] { 4, 5 }, Arrive = true, Gap = 1f, Crossings = 2 },
         new Convoy { Name = "depart-east-bays", Identities = new[] { BodybuilderIdentity.Cbum, BodybuilderIdentity.Zyzz },
-            Slots = new[] { 4, 5 }, Arrive = false, Gap = 14f, Crossings = 2 },
+            Slots = new[] { 4, 5 }, Arrive = false, Gap = 1f, Crossings = 2 },
         new Convoy { Name = "arrive-cloud", Identities = new[] { BodybuilderIdentity.Goku }, Slots = new[] { 4 }, Arrive = true },
         new Convoy { Name = "depart-cloud", Identities = new[] { BodybuilderIdentity.Goku }, Slots = new[] { 4 }, Arrive = false },
         new Convoy { Name = "arrive-bus", Identities = new[] { BodybuilderIdentity.Davie }, Slots = new[] { 5 }, Arrive = true },
