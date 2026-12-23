@@ -1019,13 +1019,18 @@ public sealed partial class GymVisitorAgent
 		Vector3 current = ((Component)fighter).transform.position;
 		float signedSide = Vector3.Dot(Vector3.ProjectOnPlane(current - ((Component)vehicle).transform.position, Vector3.up), right);
 		float preferredSide = ((Mathf.Abs(signedSide) > 0.2f) ? Mathf.Sign(signedSide) : 1f);
-		for (int attempt = 0; attempt < 2; attempt++)
+		// First the points the car will not see or drive onto; if none is
+		// reachable, any clear sidestep.
+		for (int attempt = 0; attempt < YieldSteps.Length * 4; attempt++)
 		{
-			float side = preferredSide * ((attempt == 0) ? 1f : (-1f));
-			Vector3 candidate = current + right * (side * 3.2f) - direction * 0.6f;
+			(float aside, float along) = YieldSteps[attempt % YieldSteps.Length];
+			float side = preferredSide * ((attempt % (YieldSteps.Length * 2) < YieldSteps.Length) ? 1f : (-1f));
+			bool clearOfCarOnly = attempt < YieldSteps.Length * 2;
+			Vector3 candidate = current + right * (side * aside) + direction * along;
 			candidate = ClampVehicleYieldPoint(candidate, current.y);
 			Vector3 step = Vector3.ProjectOnPlane(candidate - current, Vector3.up);
-			if (!(step.sqrMagnitude < 1f) && fighter.IsVisitorExternalPathClear(step, step.magnitude))
+			if (!(step.sqrMagnitude < 1f) && (!clearOfCarOnly || vehicle.IsClearYieldPoint(candidate)) &&
+				fighter.IsVisitorExternalPathClear(step, step.magnitude))
 			{
 				fighter.StopVisitorMovement();
 				yieldingToVehicle = vehicle;
@@ -1039,6 +1044,9 @@ public sealed partial class GymVisitorAgent
 		}
 		return false;
 	}
+	// Sidestep distances: across the car's heading, then along it.
+	private static readonly (float aside, float along)[] YieldSteps =
+		{ (3.2f, -0.6f), (5f, -0.6f), (3.2f, 2.5f), (5f, 2.5f) };
 	private Vector3 ClampVehicleYieldPoint(Vector3 point, float y)
 	{
 		//IL_0008: Unknown result type (might be due to invalid IL or missing references)
