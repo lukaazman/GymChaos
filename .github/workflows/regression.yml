@@ -38,7 +38,7 @@ jobs:
           - shard: Store, enemy AI, death, deadlift, menus, dealer
             suite: ProteinStore,EnemyBehavior,DeathMarker,DeadliftPath,Dropdown,ParkDealer,VisualRebuild
           - shard: Police, unstick, eye bars, seats, looks
-            suite: Overhaul,Police,VisitorUnstick,EyeBar,SeatFit,VisualStyle,VehicleRemake,AppearanceMenu
+            suite: Overhaul,Police,VisitorUnstick,EyeBar,SeatFit,VisualStyle,VehicleRemake,AppearanceMenu,RoadBarrier
     uses: ./.github/workflows/unity-suite.yml
     with:
       name: ${{ matrix.shard }}

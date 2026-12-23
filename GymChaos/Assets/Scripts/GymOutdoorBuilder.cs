@@ -782,6 +782,7 @@ public static class GymOutdoorBuilder
             courtyardMaxX,
             courtyardMinZ,
             courtyardMaxZ);
+        GymRoadBarrier.Build(root.transform, floorY, outerPathX, parkingCenterZ);
         GymParkAccess.BuildBoundary(
             root.transform,
             floorY,

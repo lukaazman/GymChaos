@@ -15,6 +15,8 @@ public static class GymPalette
     public static readonly Color LinePaint = new Color(0.92f, 0.92f, 0.88f);
     public static readonly Color SignBlue = new Color(0.06f, 0.22f, 0.5f);
     public static readonly Color LampWarm = new Color(1f, 0.9f, 0.74f);
+    public static readonly Color BarrierRed = new Color(0.55f, 0.09f, 0.07f);
+    public static readonly Color BarrierGreen = new Color(0.12f, 0.45f, 0.16f);
 
     public static readonly Color GymRubber = new Color(0.085f, 0.085f, 0.09f);
     public static readonly Color LockerRubber = new Color(0.07f, 0.072f, 0.075f);
