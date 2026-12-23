@@ -79,6 +79,10 @@ public static class GymChaosConnectorMeetVerifier
             if (leaving == null)
             {
                 director.HoldScheduledArrivalsForVerification();
+                // Cbum's car is still driving in when the departure takes over:
+                // the arrival must not come back and overwrite it. The call is
+                // refused only if a car of theirs is already driving.
+                director.BeginVehicleArrivalForVerification(BodybuilderIdentity.Cbum, out _, out _);
                 if (director.BeginCbumDepartureForVerification(out EnemyFighter fighter, out _))
                     leaving = fighter.GetComponent<GymVisitorAgent>();
                 else if (now - startedAt > 30d) Fail("departure did not start");

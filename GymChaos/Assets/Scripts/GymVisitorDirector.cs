@@ -662,6 +662,7 @@ public bool BeginDepartureForVerification(
         agent = null;
         VisitorRecord record = FindRecord(identity);
         if (doorway == null || record == null || record.fighter == null || record.agent == null) return false;
+        EndRunningArrival(record);
         EnsureVehicle(record, true);
         record.active = true;
         record.suspendedForCombat = false;
@@ -695,6 +696,8 @@ public bool BeginDepartureForVerification(
         VisitorRecord record = FindRecord(identity);
         if (record == null || record.fighter == null || record.agent == null) return false;
         departureDrainMode = true;
+        // A driver taken out of an arriving car is out on the road: stand them inside.
+        preparePose |= EndRunningArrival(record);
         EnsureVehicle(record, true);
         record.fighter.gameObject.SetActive(true);
         record.agent.MarkInitialInside();
@@ -709,6 +712,21 @@ public bool BeginDepartureForVerification(
         fighter = record.fighter;
         vehicle = record.vehicle;
         record.agent.BeginExit(doorway);
+        return true;
+    }
+
+    // A car still arriving would later restart the gym entry and overwrite
+    // whatever takes the visitor over. Discarding it drops its drive, driver
+    // exit and callbacks; EnsureVehicle then gives a parked car.
+    private bool EndRunningArrival(VisitorRecord record)
+    {
+        if (!record.waitingForVehicle || record.vehicle == null) return false;
+        record.vehicle.DismountRider(record.vehicle.PassengerPoint, record.fighter.transform.rotation);
+        record.vehicle.ReleaseDriver();
+        record.vehicle.gameObject.SetActive(false); // Destroy is deferred
+        Destroy(record.vehicle.gameObject);
+        record.vehicle = null;
+        record.waitingForVehicle = false;
         return true;
     }
 
@@ -754,6 +772,7 @@ public bool BeginDepartureForVerification(
             {
                 continue;
             }
+            EndRunningArrival(record);
             EnsureVehicle(record, true);
             record.fighter.gameObject.SetActive(true);
             record.agent.MarkInitialInside();
