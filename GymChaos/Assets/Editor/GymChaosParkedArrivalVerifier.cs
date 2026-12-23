@@ -329,6 +329,8 @@ public static class GymChaosParkedArrivalVerifier
         if (moved > 3f) return; // spawn/teleport, not walking
         if (nearest >= FarFromArrivingCar)
         {
+            // Standing for another visitor says nothing about the car.
+            if (moved <= 0.12f && IsWaitingForVisitor(track.agent, fighter)) return;
             farTrafficSamples++;
             if (moved > 0.12f) farTrafficMoving++;
         }
@@ -336,6 +338,16 @@ public static class GymChaosParkedArrivalVerifier
         {
             nearTrafficSamples++;
         }
+    }
+
+    // Never true while a car holds the passenger.
+    private static bool IsWaitingForVisitor(GymVisitorAgent agent, EnemyFighter fighter)
+    {
+        string hold = agent.TickHoldForVerification;
+        if (hold == "arrival-traffic" || agent.IsYieldingToVehicle) return false;
+        return agent.IsDoorwayEntryYieldingForVerification || hold == "connector" ||
+            hold == "door-queue-slot" || hold == "door-entry-slot" ||
+            fighter.LastVisitorRouteBlocker.Contains(" owner="); // only people have one
     }
 
     private static void Finish()

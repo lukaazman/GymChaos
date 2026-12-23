@@ -88,6 +88,8 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     // Direction the body is moving in: its nose, or its tail while reversing.
     private Vector3 travelDirection = Vector3.forward;
     private bool drivingReverse;
+    private List<Vector3> followedPath;
+    private int followedSegment;
     private int trafficOrder;
     private readonly RaycastHit[] roadHits = new RaycastHit[48];
     private readonly Collider[] nearPeople = new Collider[48];
@@ -168,7 +170,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             bool forced = other.forcedParkingArrivalForVerification;
             if (other == ignoredVehicle || !(other.IsDriving || forced) ||
                 !(other.drivingIntoParking || forced) || other.UsesRoadsideBusRoute ||
-                other.IsCloud || other.IsYieldingToPedestrian)
+                other.IsCloud || other.IsYieldingToPedestrian || other.waitingAtLotMouth)
             {
                 continue;
             }
@@ -760,8 +762,12 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         float progress = 0f;
         followingAuthoredPath = true;
         drivingReverse = reverse;
+        followedPath = path;
         while (total - progress > reach)
         {
+            followedSegment = 1;
+            while (followedSegment < path.Count - 1 && lengths[followedSegment] <= progress)
+                followedSegment++;
             if (RaceSkip)
             {
                 // Race: the car finishes its route unseen.
@@ -813,10 +819,33 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         }
         followingAuthoredPath = false;
         drivingReverse = false;
+        followedPath = null;
         if (park && UsesRoadsideBusRoute)
         {
             transform.position = path[path.Count - 1];
         }
+    }
+
+    // A place to step aside to: off the sensor ray, both now and from every
+    // later point of this leg. The ray looks straight ahead, so on a bend it
+    // reaches past the path, and a yielding walker on it stops the car.
+    public bool IsClearYieldPoint(Vector3 point)
+    {
+        if (!IsPedestrianClearForYield(point)) return false;
+        if (followedPath == null) return true;
+        float keepOut = ForwardSensorHalfWidth + 1.15f;
+        for (int i = followedSegment; i < followedPath.Count; i++)
+        {
+            Vector3 start = followedPath[i - 1];
+            Vector3 along = Vector3.ProjectOnPlane(followedPath[i] - start, Vector3.up);
+            if (along.sqrMagnitude < 0.0001f) continue;
+            Vector3 offset = Vector3.ProjectOnPlane(point - start, Vector3.up);
+            // Nose plus sensor range, measured from the rear-axle path.
+            float t = Mathf.Clamp(Vector3.Dot(offset, along.normalized),
+                0f, along.magnitude + 2f * ForwardSensorMaximumDistance);
+            if ((offset - along.normalized * t).sqrMagnitude < keepOut * keepOut) return false;
+        }
+        return true;
     }
 
     private float AdvancePathStep(
@@ -1237,7 +1266,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         for (int i = 0; i < overlapCount; i++)
         {
             Collider hit = nearPeople[i];
-            if (hit == null || hit.transform.IsChildOf(transform) || IsOwnOccupant(hit))
+            if (hit == null || hit.transform.IsChildOf(transform) || IsOccupant(hit))
             {
                 continue;
             }
@@ -1679,6 +1708,12 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     private const float ReverserYieldAhead = 12f;
     private const float ReverserYieldSide = 6f;
     private const float ReverserStopGap = 7f;
+    // Past the lot mouth (x): a leaving car crosses the arrival lane until
+    // MouthClear while it changes into the outbound lane; an arriving car
+    // waits at MouthStop, its nose still short of that crossing.
+    private const float MouthClear = 11f;
+    private const float MouthStop = 14f;
+    private bool waitingAtLotMouth;
 
     public bool IsPedestrianClearForYield(Vector3 pedestrianPosition)
     {
@@ -1815,18 +1850,19 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         Debug.Log($"GYMCHAOS_VEHICLE_{(park ? "PARKED" : "DEPARTED")} identity={identity}", this);
     }
 
-    // This vehicle's own driver or rider keeps its body colliders (so it
-    // can be hit), but it is never traffic in front of its own car.
-    private bool IsOwnOccupant(Collider collider)
+    // Drivers and riders keep their body colliders (so they can be hit), but
+    // whoever sits in a car is that car, not someone on foot in front of one.
+    private bool IsOccupant(Collider collider)
     {
         EnemyFighter fighter = collider != null ? collider.GetComponentInParent<EnemyFighter>() : null;
         return fighter != null &&
-            (fighter == mountedRider || (driverSeat != null && fighter == driverSeat.Driver));
+            (fighter.IsSeatedInVehicle || fighter == mountedRider ||
+             (driverSeat != null && fighter == driverSeat.Driver));
     }
 
     private bool IsPerson(Collider collider)
     {
-        return collider != null && !collider.transform.IsChildOf(transform) && !IsOwnOccupant(collider) &&
+        return collider != null && !collider.transform.IsChildOf(transform) && !IsOccupant(collider) &&
             (collider.GetComponentInParent<PlayerMovement>() != null ||
              collider.GetComponentInParent<EnemyFighter>() != null ||
              collider.GetComponentInParent<GymVisitorAgent>() != null);
@@ -1840,6 +1876,13 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         lastTrafficClearanceSource = "none";
         float convoyClearance = SameDirectionConvoyClearance(
             direction, out string convoyBlocker);
+        float mouthClearance = LotMouthClearance(out string mouthBlocker);
+        if (mouthClearance < convoyClearance)
+        {
+            convoyClearance = mouthClearance;
+            convoyBlocker = mouthBlocker;
+            lastTrafficBlocker = mouthBlocker;
+        }
         if (convoyClearance <= 0.01f)
         {
             lastTrafficBlocker = convoyBlocker;
@@ -2043,8 +2086,30 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         return agent != null && agent.RequestVehicleYield(this, direction);
     }
 
-    // A car leaving its bay waits for every moving car nearby; a car backing
-    // in already holds its followers, so it waits only for departing ones.
+    // How far an arriving car may still drive while another is on its way out.
+    private float LotMouthClearance(out string blocker)
+    {
+        blocker = "none";
+        waitingAtLotMouth = false;
+        if (!drivingIntoParking || IsBus) return float.PositiveInfinity;
+        float mouth = GymOutdoorBuilder.ParkingBounds.max.x;
+        float room = transform.position.x - (mouth + MouthStop);
+        if (room < 0f) return float.PositiveInfinity;
+        foreach (GymVisitorVehicle other in activeGroundTraffic)
+        {
+            if (other == null || other == this || !other.IsDriving || other.IsBus ||
+                other.drivingIntoParking || other.holdingInBay ||
+                other.transform.position.x > mouth + MouthClear) continue;
+            waitingAtLotMouth = room < 1f;
+            blocker = other.name;
+            return room;
+        }
+        return float.PositiveInfinity;
+    }
+
+    // A car leaving its bay waits for every moving car nearby and for every car
+    // still on its way in; a car backing in already holds its followers, so it
+    // waits only for departing ones.
     private bool IsAisleClear(bool leavingBay)
     {
         foreach (GymVisitorVehicle other in activeGroundTraffic)
@@ -2054,6 +2119,9 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             // Along the aisle (x) and across it from bay row to bay row (z):
             // cars from opposite rows meet in the middle.
             Vector3 offset = other.transform.position - transform.position;
+            // The road is toward +x: an arrival out there still has to pass.
+            if (leavingBay && other.drivingIntoParking && !other.IsBus &&
+                offset.x > -ReverseClearAlong) return false;
             if (Mathf.Abs(offset.x) < ReverseClearAlong &&
                 Mathf.Abs(offset.z) < ReverseClearAcross) return false;
         }
@@ -2086,7 +2154,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
                 activeGroundTraffic.RemoveAt(i);
                 continue;
             }
-            if (other == this || !other.IsDriving ||
+            if (other == this || !other.IsDriving || other.holdingInBay ||
                 (!other.drivingReverse && other.drivingIntoParking != drivingIntoParking))
                 continue;
             Vector3 relative = Vector3.ProjectOnPlane(
@@ -2207,7 +2275,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     private bool IsTrafficObstacle(Collider collider)
     {
         if (collider == null || collider.isTrigger ||
-            collider.transform.IsChildOf(transform) || IsOwnOccupant(collider))
+            collider.transform.IsChildOf(transform) || IsOccupant(collider))
         {
             return false;
         }
