@@ -44,7 +44,7 @@ GLB = [("suit", SA + "manwithsuit1.glb", SUIT)]
 # turns its specular highlights into blocky smears, so it is not cleaned.
 GLB += [(n, SA + p, []) for n, p in [
     ("bullet", "items/bullet.glb"), ("glock17", "items/glock17.glb"),
-    ("toilet", "items/toilet.glb"), ("radio", "sound/radio.glb"),
+    ("toilet", "items/toilet.glb"),
     ("baseball", "wearables/baseball_cap.glb"), ("beanie", "wearables/beanie.glb"),
     ("bucket", "wearables/bucket_hat.glb"), ("headband", "wearables/headband.glb"), ("jolly", "wearables/jolly_cap.glb"),
 ]]
