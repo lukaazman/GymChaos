@@ -382,6 +382,8 @@ public sealed partial class GymVisitorAgent : MonoBehaviour
 
 #if UNITY_EDITOR
 	public bool IsDoorwayEntryYieldingForVerification => doorwayEntryYieldingForExit;
+	public bool IsDwellingInStoreForVerification => state == VisitorState.ProteinStoreDwell;
+	public void EndStoreDwellForVerification() => storeVisitDwellUntil = 0f;
 	public bool IsDoorwayExitClearForVerification => IsDoorwayExitAreaClearForReservation();
 	public bool DoorwayExitClearanceReleasedForVerification => doorwayExitClearanceReleased;
 	public float DoorwayExitClearanceMetersForVerification => GetDoorwayOutwardClearanceMeters();
