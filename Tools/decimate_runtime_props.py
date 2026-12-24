@@ -32,6 +32,7 @@ SOURCES = {f"items/{n}": f"items/{n}" for n in (
     "yoga_roll_halfrolled", "yoga_roll_rolledout")}
 SOURCES.update({f"items/{n}": f"locker/{n}" for n in ("black_bag", "color_bag", "sink", "wooden_bench")})
 SOURCES["outside/streetlight"] = "outside/streetlight"
+SOURCES["sound/radio"] = "sound/radio"
 SOURCES.update({f"vehicles/{n}": f"vehicles/cleaned/{n}" for n in ("Arnold_Hummer", "Davie_Bus", "Policecar")})
 
 # Target triangles for the whole file. Small objects keep full detail.
