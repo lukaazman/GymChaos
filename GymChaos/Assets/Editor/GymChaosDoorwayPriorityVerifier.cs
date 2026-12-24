@@ -24,6 +24,20 @@ public static class GymChaosDoorwayPriorityVerifier
     private static GymVisitorAgent entryAgent;
     private static GymVisitorAgent exitAgent;
     private static GymVisitorVehicle exitVehicle;
+    // Second stage: the entrant comes back from the protein store while the
+    // other visitor leaves, and they meet outside the door.
+    // The leaver is this far from the door when the shopper starts back, so
+    // that both reach the door together.
+    private const float ShopperStartDistance = 4f;
+    private const double StoreMeetBudgetSeconds = 90d;
+    private const float MetDistance = 4f;
+    private static double storeStageAt;
+    private static bool shopping;
+    private static bool storeExitStarted;
+    private static bool shopperReleased;
+    private static int approachesBefore;
+    private static float closest = float.PositiveInfinity;
+    private static bool walkingToCar;
 
     static GymChaosDoorwayPriorityVerifier()
     {
@@ -74,6 +88,13 @@ public static class GymChaosDoorwayPriorityVerifier
         entryAgent = null;
         exitAgent = null;
         exitVehicle = null;
+        storeStageAt = 0d;
+        shopping = false;
+        storeExitStarted = false;
+        shopperReleased = false;
+        approachesBefore = 0;
+        closest = float.PositiveInfinity;
+        walkingToCar = false;
     }
 
     private static void IsolateNonRaceActors(EnemyFighter inbound)
@@ -113,6 +134,66 @@ public static class GymChaosDoorwayPriorityVerifier
             GymChaosVerifierExit.Quit(completed ? 0 : 1);
     }
 
+    private static void TickStoreMeet(GymVisitorDirector director)
+    {
+        GymDoorway door = GymDoorway.Instance;
+        if (!shopping)
+        {
+            // Refused until the entrant roams freely again.
+            shopping = entryAgent.BeginProteinStoreVisit(door, 600f);
+        }
+        else if (!storeExitStarted)
+        {
+            if (entryAgent.IsDwellingInStoreForVerification)
+            {
+                approachesBefore = exitAgent.CompletedVehicleApproaches;
+                if (!director.BeginCbumDepartureForVerification(out leaver, out exitVehicle))
+                    throw new InvalidOperationException("Cbum exit could not be started while the shopper dwells.");
+                storeExitStarted = true;
+            }
+        }
+        else if (!shopperReleased)
+        {
+            float toDoor = Vector3.ProjectOnPlane(
+                leaver.VisitorPhysicsPosition - door.InteriorPoint, Vector3.up).magnitude;
+            if (toDoor <= ShopperStartDistance)
+            {
+                entryAgent.EndStoreDwellForVerification();
+                shopperReleased = true;
+                Debug.Log($"GYMCHAOS_DOORWAY_STORE_MEET_STARTED shopper={entrant.Identity} leaver={leaver.Identity}");
+            }
+        }
+        else
+        {
+            // The paused director does this once the leaver is out.
+            if (!walkingToCar && exitAgent.HasLeftGym)
+            {
+                walkingToCar = exitAgent.BeginVehicleApproach(
+                    exitVehicle.BoardingPointFor(leaver), exitVehicle.BoardingReachFor(leaver));
+            }
+            closest = Mathf.Min(closest, Vector3.ProjectOnPlane(
+                leaver.VisitorPhysicsPosition - entrant.VisitorPhysicsPosition, Vector3.up).magnitude);
+            if (exitAgent.CompletedVehicleApproaches > approachesBefore &&
+                entryAgent.IsInsideGym && !entryAgent.IsStoreVisitActive)
+            {
+                if (closest > MetDistance)
+                    throw new InvalidOperationException($"The shopper and the leaver never met: closest={closest:F1}.");
+                completed = true;
+                Debug.Log($"GYMCHAOS_DOORWAY_STORE_MEET_OK closest={closest:F1}");
+                EditorApplication.isPlaying = false;
+                return;
+            }
+        }
+        if (GymChaosVerifierClock.ScenarioNow - storeStageAt > StoreMeetBudgetSeconds)
+        {
+            throw new TimeoutException(
+                $"Store meet timed out: shopping={shopping} leaving={storeExitStarted} released={shopperReleased} " +
+                $"closest={closest:F1} shopperState={entryAgent.State} shopperPosition={entrant.VisitorPhysicsPosition} " +
+                $"leaverState={exitAgent.State} leaverPosition={leaver.VisitorPhysicsPosition} " +
+                $"shopperBlocker={entrant.LastVisitorRouteBlocker} leaverBlocker={leaver.LastVisitorRouteBlocker}.");
+        }
+    }
+
     private static void Tick()
     {
         if (!EditorApplication.isPlaying) return;
@@ -136,6 +217,11 @@ public static class GymChaosDoorwayPriorityVerifier
                 playerIsolated = true;
                 Debug.Log(
                     $"GYMCHAOS_DOORWAY_PRIORITY_TEST_PLAYER_CLEAR position={player.transform.position}");
+            }
+            if (storeStageAt > 0d)
+            {
+                TickStoreMeet(director);
+                return;
             }
             if (!entryStarted)
             {
@@ -180,7 +266,7 @@ public static class GymChaosDoorwayPriorityVerifier
                     exitAgent.DoorwayExitClearanceReleasedForVerification &&
                     exitAgent.DoorwayExitRecoveryCountForVerification == 0)
                 {
-                    completed = true;
+                    storeStageAt = GymChaosVerifierClock.ScenarioNow;
                     Debug.Log(
                         $"GYMCHAOS_VISITOR_DOORWAY_PRIORITY_OK " +
                         $"priorityGranted={yielded} retreatReached={retreatReached} " +
@@ -188,7 +274,6 @@ public static class GymChaosDoorwayPriorityVerifier
                         $"clearanceLatched={exitAgent.DoorwayExitClearanceReleasedForVerification} " +
                         $"yieldTransitions={yieldTransitions} resumeTransitions={resumeTransitions} " +
                         $"resumed={resumed} bothCompleted={bothCompleted} exitRecoveries={exitAgent.DoorwayExitRecoveryCountForVerification}");
-                    EditorApplication.isPlaying = false;
                     return;
                 }
             }

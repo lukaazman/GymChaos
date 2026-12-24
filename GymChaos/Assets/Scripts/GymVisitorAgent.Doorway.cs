@@ -428,30 +428,63 @@ public sealed partial class GymVisitorAgent
 		}
 		return acquired;
 	}
+	// Back from the protein store and still outside: on the last path leg, or at
+	// the door without having been let in.
+	private bool IsShopperOutsideDoor =>
+		storeVisitActive && storeVisitReturning &&
+		storeVisitWaypoints != null && storeVisitWaypoints.Length >= 2 &&
+		((state == VisitorState.ReturningFromProteinStore &&
+		  storeVisitWaypointIndex == storeVisitWaypoints.Length - 1) ||
+		 (state == VisitorState.EnteringDoor && activeDoorwayEntryAgent != this));
+	// A shopper walks in on its own, so it never owns the entry slot the exit
+	// asks to yield. It gives way itself once a departure holds the door.
+	private bool IsShopperInDepartureWay =>
+		IsShopperOutsideDoor && activeDoorwayExitAgent != null && activeDoorwayExitAgent != this &&
+		activeDoorwayExitAgent.isActiveAndEnabled &&
+		!activeDoorwayExitAgent.IsDoorwayExitAreaClearForReservation();
 	private void BeginDoorwayEntryYieldForExit()
 	{
-		if (doorwayEntryYieldingForExit || state != VisitorState.ApproachingGymFromVehicle ||
-			vehicleEntryWaypoints == null || vehicleEntryWaypoints.Length < 2)
+		if (doorwayEntryYieldingForExit)
 		{
 			return;
 		}
-
-		int queueIndex = vehicleEntryWaypoints.Length - 2;
-		if (vehicleEntryWaypointIndex > queueIndex)
+		if (IsShopperOutsideDoor)
 		{
-			vehicleEntryWaypointIndex = queueIndex;
-			travelTarget = vehicleEntryWaypoints[queueIndex];
-			vehicleDetourActive = false;
-			vehicleDetourResumeTarget = Vector3.zero;
-			ResetVehicleRouteProgress();
+			state = VisitorState.ReturningFromProteinStore;
+			storeVisitWaypointIndex = storeVisitWaypoints.Length - 2;
+			StartQueueRetreat(storeVisitWaypoints[storeVisitWaypointIndex]);
+			// Or the leaver waits for this walker as the connector owner.
+			ReleaseVehicleApproachReservation();
+		}
+		else
+		{
+			if (state != VisitorState.ApproachingGymFromVehicle ||
+				vehicleEntryWaypoints == null || vehicleEntryWaypoints.Length < 2)
+			{
+				return;
+			}
+			int queueIndex = vehicleEntryWaypoints.Length - 2;
+			if (vehicleEntryWaypointIndex > queueIndex)
+			{
+				vehicleEntryWaypointIndex = queueIndex;
+				StartQueueRetreat(vehicleEntryWaypoints[queueIndex]);
+			}
 		}
 		doorwayEntryYieldingForExit = true;
 		GymLog.Diag(
 			$"GYMCHAOS_VISITOR_DOOR_ENTRY_YIELD enemy={fighter?.Identity} target={travelTarget}",
 			this);
 	}
+	private void StartQueueRetreat(Vector3 queuePoint)
+	{
+		travelTarget = queuePoint;
+		vehicleDetourActive = false;
+		vehicleDetourResumeTarget = Vector3.zero;
+		ResetVehicleRouteProgress();
+	}
 	private bool TickDoorwayEntryYieldForExit()
 	{
+		if (IsShopperInDepartureWay) BeginDoorwayEntryYieldForExit();
 		if (!doorwayEntryYieldingForExit)
 		{
 			return false;
@@ -470,7 +503,8 @@ public sealed partial class GymVisitorAgent
 			return false;
 		}
 
-		if (state != VisitorState.ApproachingGymFromVehicle || fighter == null || fighter.IsDead)
+		if ((state != VisitorState.ApproachingGymFromVehicle &&
+			state != VisitorState.ReturningFromProteinStore) || fighter == null || fighter.IsDead)
 		{
 			doorwayEntryYieldingForExit = false;
 			return false;
