@@ -133,10 +133,10 @@ public static class GymChaosFixerVerifier
             "Jolly Dog must not carry a damageable fighter or hitboxes");
         Require(Mathf.Abs(dog.MeasuredHeight - GymFixerAgent.GameplayHeight) < 0.08f,
             $"Jolly Dog height {dog.MeasuredHeight:F2} is not ~{GymFixerAgent.GameplayHeight}");
-        // The dog never wears the black eye bar, in either style.
+        // The dog never wears the black eye bar.
         bool eyeBar = dog.GetComponentInChildren<FaceCensorSettings>(true) != null;
         Require(!eyeBar, "Jolly Dog wears an eye bar");
-        Debug.Log($"GYMCHAOS_FIXER_STYLE remake={GymVersionedLooks.IsSlop("larry")} eyeBar={eyeBar} " +
+        Debug.Log($"GYMCHAOS_FIXER_STYLE eyeBar={eyeBar} " +
             $"name={GymFixerAgent.DisplayName}");
         fixers.SetSpawnSuspendedForVerification(true);
         GymVisitorDirector visitors = GymVisitorDirector.Instance;

@@ -19,8 +19,7 @@ public enum GymSaveContext { Solo, Host, Join }
 public sealed class GymCharacterSave
 {
     // 3: the player's look and name.
-    // 4: the DEFAULT / POTATO split (the global style; retired).
-    // 5: per-character and per-vehicle POTATO versions plus their unlocks.
+    // 4 and 5: alternate looks (removed; their fields are ignored on load).
     // Files from before 4 are reset to one standard character (default look
     // and name); the create screen only asks for a missing name now.
     public const int CurrentVersion = 5;
@@ -36,13 +35,6 @@ public sealed class GymCharacterSave
     public int hair = 2;
     public int hairColor;
     public int facialHair;
-    // Appearance menu: which characters and vehicles wear their POTATO remake.
-    // The unlocked lists are the permission; a POTATO entry is never written
-    // without one. A guest replaces all four with the host's table.
-    public string[] slopMembers = Array.Empty<string>();
-    public string[] slopVehicles = Array.Empty<string>();
-    public string[] unlockedMembers = Array.Empty<string>();
-    public string[] unlockedVehicles = Array.Empty<string>();
     public string createdUtc;
     public string savedUtc;
     public double playSeconds;

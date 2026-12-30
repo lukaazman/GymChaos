@@ -171,12 +171,7 @@ public static class GymChaosSquatFootPlantVerifier
                     continue;
                 }
 
-                // The provenance manifest (source hash, round trip) belongs to
-                // the DEFAULT jaycutler FBX; the DEFAULT run checks it. Remake runs
-                // measure the foot plant on the remade rig only.
-                string sourceDetails = "remake: provenance checked in the DEFAULT run";
-                if (!GymVersionedLooks.AllSlop && !TryVerifyCanonicalSquatClip(
-                        candidate, out sourceDetails))
+                if (!TryVerifyCanonicalSquatClip(candidate, out string sourceDetails))
                 {
                     Fail("canonical_squat_link_failed " + sourceDetails);
                     return;

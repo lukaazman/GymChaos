@@ -146,12 +146,6 @@ public sealed class BodybuilderEnemyVisual : MonoBehaviour
 
     public static BodybuilderEnemyVisual BuildNeutralNpc(GameObject npc, BodybuilderIdentity identity)
     {
-        // The remade receptionist is an authored FBX like the fighters; the
-        // DEFAULT one stays on the runtime GLB scan below.
-        if (GymVisualStyle.TryRemake(identity, out _, out _) && ExternalRiggedCharacterVisual.TryBuild(npc, identity))
-        {
-            return null;
-        }
         BodybuilderEnemyVisual visual = npc.AddComponent<BodybuilderEnemyVisual>();
         visual.StartCoroutine(visual.BuildVisual(identity, true));
         return visual;
@@ -200,7 +194,7 @@ public sealed class BodybuilderEnemyVisual : MonoBehaviour
         {
             Vector3[] world = new Vector3[vertices.Length];
             for (int i = 0; i < vertices.Length; i++) world[i] = visualRoot.TransformPoint(vertices[i]);
-            float maximumWidth = identity == BodybuilderIdentity.Goku && !GymVersionedLooks.IsSlop(identity)
+            float maximumWidth = identity == BodybuilderIdentity.Goku
                 ? DefaultGokuEyeBarWidth : float.PositiveInfinity;
             importedProfile = FitShellToFace(
                 OnEyeAnchor(importedProfile, rig.Head, eyeAnchor), rig.Head, eyeAnchor, world, maximumWidth);
@@ -226,7 +220,7 @@ public sealed class BodybuilderEnemyVisual : MonoBehaviour
     private const float DefaultGokuEyeBarWidth = 0.33f;
 
     /// <summary>
-    /// Remade characters carry an authored EyeAnchor on the head bone (centre
+    /// Some characters carry an authored EyeAnchor on the head bone (centre
     /// between the eyes, on the face surface). The bar's curved shell is put
     /// through that point: its centre sits FaceDepth behind it, along the
     /// bar's own forward. Size, curve and angle still come from the measured face.
@@ -240,7 +234,7 @@ public sealed class BodybuilderEnemyVisual : MonoBehaviour
     }
 
     /// <summary>
-    /// The measured shell comes from the old scans; a remade face (brow, nose
+    /// The measured shell comes from the scans; an authored face (brow, nose
     /// bridge, hair over the forehead) can poke through it. With the face's
     /// world vertices: the front moves just ahead of anything in the bar's
     /// band near the middle, then the shell widens until every band vertex
@@ -1832,7 +1826,7 @@ public sealed class BodybuilderEnemyVisual : MonoBehaviour
         FaceCensorSettings censor = censorObject.AddComponent<FaceCensorSettings>();
         censor.Configure(
             importedProfile ?? GetFaceCensorProfile(identity, vertices, bounds, rigProfile, visualRoot, head),
-            head, identity.GetHashCode() + 31, !GymVersionedLooks.IsSlop(identity));
+            head, identity.GetHashCode() + 31);
 
         EnemyFighter fighter = visualRoot.GetComponentInParent<EnemyFighter>();
         if (fighter != null && fighter.IsDead)
@@ -1855,7 +1849,7 @@ public sealed class BodybuilderEnemyVisual : MonoBehaviour
         GameObject markerAnchor = new GameObject(identity + " Black Eye Bar");
         FaceCensorSettings censor = markerAnchor.AddComponent<FaceCensorSettings>();
         censor.Configure(
-            markerProfile, head, identity.GetHashCode() + 31, !GymVersionedLooks.IsSlop(identity));
+            markerProfile, head, identity.GetHashCode() + 31);
 
         EnemyFighter fighter = visualRoot.GetComponentInParent<EnemyFighter>();
         if (fighter != null && fighter.IsDead)

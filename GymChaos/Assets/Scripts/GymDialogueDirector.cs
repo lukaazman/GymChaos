@@ -466,8 +466,6 @@ public sealed class GymDialogueDirector : MonoBehaviour
         {
             homeless.EndConversation();
         }
-        // Talking to somebody opens their POTATO body in the appearance menu.
-        GymVersionedLooks.UnlockForSpeaker(SpeakerKey);
         Debug.Log($"GYMCHAOS_DIALOGUE_CLOSED speaker={SpeakerKey} reason={reason}", this);
         target = null;
         homeless = null;

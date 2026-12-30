@@ -287,7 +287,6 @@ public partial class PlayerMovement : MonoBehaviour
             // Create() looks the rig up by name; retire the old one first.
             handRig.gameObject.name = "PlayerAvatarRig (retired)";
             handRig.gameObject.SetActive(false);
-            PlayerAppearance.ReleaseMaterials(handRig.gameObject);
             Destroy(handRig.gameObject);
         }
         handRig = PlayerHandRig.Create(playerCamera.transform, resource);

@@ -7,8 +7,8 @@ using UnityEngine.InputSystem;
 
 /// <summary>
 /// Locker outfit selector in the menu and HUD style: an upright ink-rimmed
-/// plate with a red title tag and page tabs. Every top, bottom, headwear item,
-/// member and vehicle is a Persona tile holding its baked picture
+/// plate with a red title tag. Every top, bottom and headwear item
+/// is a Persona tile holding its baked picture
 /// (Resources/UI/Outfit); tops and bottoms each pick their colour from a row of
 /// swatches beside the section label. The worn item keeps the selected plate,
 /// locked items are shown as a dark silhouette with a padlock; hovering any tile
@@ -20,14 +20,6 @@ public sealed class GymLockerMenuUI : MonoBehaviour
     private const float PanelWidth = 860f;
     private const float PanelHeight = 840f;
     private const float Padding = 34f;
-    private const float PairGap = 8f;
-
-    /// <summary>Width of one member or vehicle cell, which its name must fit.</summary>
-    internal static float NameCellWidth(bool members)
-    {
-        int perRow = members ? 4 : 2;
-        return (PanelWidth - Padding * 2f - (perRow - 1) * PairGap) / perRow;
-    }
     private const float TileSize = 120f;
     private const float TileGap = 14f;
     // Section label row to its tiles. A hovered tile grows and tilts
@@ -56,18 +48,7 @@ public sealed class GymLockerMenuUI : MonoBehaviour
     private Button[] headwearButtons;
     private Button doneButton;
 
-    // PLAYER / MEMBERS / VEHICLES: the outfit sections stay on the first tab, the
-    // per-character and per-vehicle DEFAULT/POTATO picks live on the other two.
     private Transform playerRoot;
-    private GameObject membersRoot;
-    private GameObject vehiclesRoot;
-    private readonly Button[] tabButtons = new Button[3];
-    private static readonly string[] TabLabels = { "PLAYER", "MEMBERS", "VEHICLES" };
-    private Button[] memberOgButtons;
-    private Button[] memberSlopButtons;
-    private Button[] vehicleOgButtons;
-    private Button[] vehicleSlopButtons;
-    private int lockerTab;
 
     private bool shown;
     private System.Func<string> hoveredRequirement;
@@ -84,16 +65,8 @@ public sealed class GymLockerMenuUI : MonoBehaviour
         swatch.transform.Find("Worn").gameObject.activeSelf;
     public Button[] HeadwearButtonsForVerification => headwearButtons;
     public Button DoneButtonForVerification => doneButton;
-    public int TabForVerification => lockerTab;
     public string HoverNameForVerification => hoverNameLabel != null ? hoverNameLabel.text : string.Empty;
-    public Button[] TabButtonsForVerification => tabButtons;
-    public Button[] MemberSlopButtonsForVerification => memberSlopButtons;
-    public Button[] MemberOgButtonsForVerification => memberOgButtons;
-    public Button[] VehicleSlopButtonsForVerification => vehicleSlopButtons;
     public string HintTextForVerification => challengeLabel != null ? challengeLabel.text : string.Empty;
-    public bool MembersTabShownForVerification => membersRoot != null && membersRoot.activeSelf;
-    public bool VehiclesTabShownForVerification => vehiclesRoot != null && vehiclesRoot.activeSelf;
-
     private bool forceShownForVerification;
 
     /// <summary>Verifier seam: opens the panel without a running HUD interaction.</summary>
@@ -109,14 +82,6 @@ public sealed class GymLockerMenuUI : MonoBehaviour
         SetShown(false);
     }
 
-    /// <summary>Verifier seam: the same hover a pointer makes over a version plate.</summary>
-    public void HoverForVerification(bool members, int index, bool inside)
-    {
-        string key = members ? GymVersionedLooks.MemberKeyAt(index) : GymVersionedLooks.VehicleKeyAt(index);
-        hoveredRequirement = inside ? (System.Func<string>)(() => RequirementFor(key, members)) : null;
-        hoveredName = inside ? (members ? GymVersionedLooks.MemberLabel(index) : GymVersionedLooks.VehicleLabel(index)) : null;
-        RefreshHint();
-    }
     /// <summary>Verifier: the locker must not carry an art-style switch any more.</summary>
     public bool HasStylePanelForVerification =>
         transform.Find("Style Panel") != null || transform.Find("Panel/Style Panel") != null;
@@ -173,23 +138,6 @@ public sealed class GymLockerMenuUI : MonoBehaviour
             new Vector2(Padding, 48f), new Vector2(PanelWidth - Padding * 2f, 34f), 24,
             PersonaMenuStyle.Muted, TextAnchor.MiddleLeft);
 
-        // Page tabs sit on the panel's top edge, right of the OUTFIT tag, with a
-        // red rail along the edge so the open tab reads as part of the page.
-        PersonaShape rail = PersonaMenuStyle.CreateShape("Tab Rail", panel, PersonaMenuStyle.Accent);
-        RectTransform railRect = rail.rectTransform;
-        railRect.anchorMin = new Vector2(0f, 1f);
-        railRect.anchorMax = new Vector2(1f, 1f);
-        railRect.pivot = new Vector2(0.5f, 1f);
-        railRect.offsetMin = new Vector2(236f, -5f);
-        railRect.offsetMax = Vector2.zero;
-        for (int i = 0; i < tabButtons.Length; i++)
-        {
-            int index = i;
-            tabButtons[i] = PersonaMenuStyle.CreateLayoutButton(panel, "Tab " + TabLabels[i], body, TabLabels[i],
-                new Vector2(238f + i * 160f, -50f), new Vector2(152f, 50f), 26, () => SelectTab(index));
-            tabButtons[i].GetComponent<PersonaMenuButton>().SetFocusMotion(1.03f, 0f);
-        }
-
         GameObject playerObject = new GameObject("Player Tab", typeof(RectTransform));
         playerObject.transform.SetParent(panel, false);
         GymShared.Stretch(playerObject.GetComponent<RectTransform>());
@@ -245,7 +193,6 @@ public sealed class GymLockerMenuUI : MonoBehaviour
         hoverNameLabel = PersonaMenuStyle.CreateLayoutLabel(panel, "Hovered Name", body, string.Empty,
             new Vector2(Padding, HoverNameY), new Vector2(PanelWidth - Padding * 2f - 250f, 34f), 30,
             PersonaMenuStyle.Ink, TextAnchor.MiddleLeft);
-        // On the panel, not the player page: every tab's hover hint lands here.
         challengeLabel = PersonaMenuStyle.CreateLayoutLabel(panel, "Mastery Challenge", body, string.Empty,
             new Vector2(Padding, HoverNameY + 40f), new Vector2(PanelWidth - Padding * 2f - 250f, 30f), 24,
             PersonaMenuStyle.Muted, TextAnchor.MiddleLeft);
@@ -253,14 +200,8 @@ public sealed class GymLockerMenuUI : MonoBehaviour
             new Vector2(PanelWidth - Padding - 210f, PanelHeight - Padding - 58f), new Vector2(210f, 58f), 34,
             () => service?.CloseLockerMenuFromUi());
 
-        membersRoot = BuildVersionList(panel, "Members", GymVersionedLooks.MemberKeys,
-            out memberOgButtons, out memberSlopButtons, true);
-        vehiclesRoot = BuildVersionList(panel, "Vehicles", GymVersionedLooks.VehicleKeys,
-            out vehicleOgButtons, out vehicleSlopButtons, false);
-        SelectTab(0);
         SetShown(false);
     }
-
 
 
     private const float SwatchSize = 34f;
@@ -268,47 +209,6 @@ public sealed class GymLockerMenuUI : MonoBehaviour
 
     // One colour square per shirt colour on a section's label row, right
     // aligned; a white frame marks the worn colour, locked ones are dimmed.
-    /// <summary>
-    /// One page of per-object DEFAULT/POTATO plates: two columns, a name over each pair.
-    /// A POTATO plate is disabled until its unlock fires (a talk).
-    /// </summary>
-    private GameObject BuildVersionList(Transform parent, string name, string[] keys,
-        out Button[] ogButtons, out Button[] slopButtons, bool members)
-    {
-        GameObject root = new GameObject(name + " Tab", typeof(RectTransform));
-        root.transform.SetParent(parent, false);
-        GymShared.Stretch(root.GetComponent<RectTransform>());
-        Font body = PersonaMenuStyle.LoadButtonFont(PersonaMenuStyle.BuiltinFont);
-        ogButtons = new Button[keys.Length];
-        slopButtons = new Button[keys.Length];
-        // Members: four per row, portrait pairs. Vehicles: two per row, wide pairs.
-        int perRow = members ? 4 : 2;
-        const float pairGap = PairGap;
-        float cellWidth = NameCellWidth(members);
-        Vector2 tile = members
-            ? new Vector2((cellWidth - pairGap) * 0.5f, (cellWidth - pairGap) * 0.5f * 1.25f)
-            : new Vector2((cellWidth - pairGap) * 0.5f, (cellWidth - pairGap) * 0.5f * 0.667f);
-        float rowHeight = tile.y + 28f + 12f;
-        for (int i = 0; i < keys.Length; i++)
-        {
-            string key = keys[i];
-            string label = members ? GymVersionedLooks.MemberLabel(i) : GymVersionedLooks.VehicleLabel(i);
-            float x = Padding + (i % perRow) * (cellWidth + pairGap);
-            float y = 100f + (i / perRow) * rowHeight;
-            PersonaMenuStyle.CreateLayoutLabel(root.transform, name + " Name " + key, body, label,
-                new Vector2(x, y), new Vector2(cellWidth, 26f), 22, PersonaMenuStyle.Ink, TextAnchor.MiddleLeft);
-            string art = (members ? "member_" : "vehicle_") + key;
-            ogButtons[i] = CreateTile(root.transform, name + " DEFAULT " + key, body, "DEFAULT",
-                new Vector2(x, y + 28f), tile, art + "_og", () => ChooseVersion(key, false, members));
-            slopButtons[i] = CreateTile(root.transform, name + " POTATO " + key, body, "POTATO",
-                new Vector2(x + tile.x + pairGap, y + 28f), tile, art + "_slop", () => ChooseVersion(key, true, members));
-            AddHover(ogButtons[i], label + "   DEFAULT", null);
-            AddHover(slopButtons[i], label + "   POTATO", () => RequirementFor(key, members));
-        }
-        root.SetActive(false);
-        return root;
-    }
-
     /// <summary>
     /// A Persona button holding a baked picture (Resources/UI/Outfit/<paramref name="art"/>).
     /// The caption stays in the hierarchy for the verifiers but only draws when the
@@ -356,48 +256,6 @@ public sealed class GymLockerMenuUI : MonoBehaviour
 
     private static Vector2 Tile(int index, float top) =>
         new Vector2(Padding + index * (TileSize + TileGap), top);
-
-    private static string RequirementFor(string key, bool members) =>
-        !members ? RequirementForVehicle(key) : key switch
-        {
-            "policeman" => "DEFEAT THE OFFICER AFTER " + GymVisualStyle.ParodyName(BodybuilderIdentity.Ronnie).ToUpperInvariant(),
-            "larry" => "CALL LARRY AT RECEPTION",
-            _ => "TALK TO UNLOCK"
-        };
-
-    private static string RequirementForVehicle(string key)
-    {
-        for (int i = 0; i < GymVersionedLooks.VehicleCount; i++)
-        {
-            if (GymVersionedLooks.VehicleKeyAt(i) == key) return GymVersionedLooks.VehicleRequirement(i);
-        }
-        return string.Empty;
-    }
-
-    private void ChooseVersion(string key, bool slop, bool members)
-    {
-        bool applied = members
-            ? GymVersionedLooks.SetMemberVersion(key, slop)
-            : GymVersionedLooks.SetVehicleVersion(key, slop);
-        if (!applied && slop)
-        {
-            Debug.Log("GYMCHAOS_VERSION_LOCKED key=" + key);
-        }
-        Refresh();
-    }
-
-    public void SelectTab(int index)
-    {
-        lockerTab = Mathf.Clamp(index, 0, 2);
-        if (playerRoot != null) playerRoot.gameObject.SetActive(lockerTab == 0);
-        if (membersRoot != null) membersRoot.SetActive(lockerTab == 1);
-        if (vehiclesRoot != null) vehiclesRoot.SetActive(lockerTab == 2);
-        for (int i = 0; i < tabButtons.Length; i++)
-        {
-            tabButtons[i].GetComponent<PersonaMenuButton>().SetSelected(i == lockerTab);
-        }
-        Refresh();
-    }
 
     private Button[] BuildSwatches(Transform parent, string name, float rowTop, System.Action<GymShirtColor> equip)
     {
@@ -494,8 +352,7 @@ public sealed class GymLockerMenuUI : MonoBehaviour
         if (value)
         {
             shownAt = Time.unscaledTime;
-            // PLAYER is the page the locker opens on.
-            SelectTab(0);
+            Refresh();
             if (EventSystem.current != null)
             {
                 Button focus = topButtons.Length > 0 ? topButtons[0] : doneButton;
@@ -558,35 +415,6 @@ public sealed class GymLockerMenuUI : MonoBehaviour
                 service.IsCosmeticUnlocked(item), service.IsHeadwearWorn(item));
             TintTile(headwearButtons[i], Color.white, service.IsCosmeticUnlocked(item));
         }
-        bool editable = !GymVersionedLooks.HostOverrideActive;
-        for (int i = 0; i < memberOgButtons.Length; i++)
-        {
-            string key = GymVersionedLooks.MemberKeyAt(i);
-            bool slop = GymVersionedLooks.IsSlop(key);
-            bool unlocked = GymVersionedLooks.IsMemberUnlocked(key) && editable;
-            ConfigureVersion(memberOgButtons[i], !slop, editable);
-            ConfigureVersion(memberSlopButtons[i], slop, unlocked);
-            TintTile(memberSlopButtons[i], Color.white, unlocked);
-        }
-        for (int i = 0; i < vehicleOgButtons.Length; i++)
-        {
-            string key = GymVersionedLooks.VehicleKeyAt(i);
-            bool slop = GymVersionedLooks.IsSlopVehicle(key);
-            bool unlocked = GymVersionedLooks.IsVehicleUnlocked(key) && editable;
-            ConfigureVersion(vehicleOgButtons[i], !slop, editable);
-            ConfigureVersion(vehicleSlopButtons[i], slop, unlocked);
-            TintTile(vehicleSlopButtons[i], Color.white, unlocked);
-        }
-    }
-
-    // A version plate: the chosen one is selected, a locked POTATO one is dimmed
-    // and keeps its padlock; the hint row explains the unlock on hover.
-    private static void ConfigureVersion(Button button, bool selected, bool unlocked)
-    {
-        button.interactable = unlocked;
-        Transform padlock = button.transform.Find("Padlock");
-        if (padlock != null) padlock.gameObject.SetActive(!unlocked);
-        button.GetComponent<PersonaMenuButton>().SetSelected(selected);
     }
 
     private void AddHover(Button button, string displayName, System.Func<string> requirement)

@@ -276,7 +276,7 @@ public static class GymChaosClassSessionPlay
         Debug.Log("GYMCHAOS_CUSTOMIZE_FLOW_OK class=" + classId + " height=" + active.heightCm);
     }
 
-    // A save from before the DEFAULT / POTATO split loads straight in with the one
+    // A save from before character customization loads straight in with the one
     // standard character: default look, default name, no create screen.
     private static IEnumerable<float> LoadLegacyWithCustomize(string slotId)
     {
@@ -531,9 +531,6 @@ public static class GymChaosClassSessionPlay
         Require(repository.List().Count == 1, "Confirm created " + repository.List().Count + " slots");
         Require(!GymStartScreen.IsMenuVisible && Player.enabled, "Gameplay input is not enabled after Confirm");
         AssertSingletons("after the first new game");
-        // The per-character POTATO picks live in the save; nothing reloads the room.
-        Require(GymSessionService.Active.slopMembers != null && GymSessionService.Active.slopVehicles != null,
-            "the save has no version tables");
         GymExperienceService progression = GymExperienceService.Active;
         Require(Mathf.Abs(progression.GetSprintCapacity() - 100f) < 0.01f, "Calisthenics stamina capacity is wrong");
         Require(GymHud.Active != null, "HUD is not bound after starting a session");

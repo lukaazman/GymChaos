@@ -38,10 +38,7 @@ public sealed class ExternalCharacterFbxImporter : AssetPostprocessor
 
         importer.importNormals = ModelImporterNormals.Import;
         importer.importTangents = ModelImporterTangents.None;
-        // The remade player resolves its Female/Upper/Lower/Soft keys at runtime (PlayerAppearance).
-        bool remakePlayer = assetPath.EndsWith("Remake/player_authored.fbx", StringComparison.OrdinalIgnoreCase);
-        importer.importBlendShapes = remakePlayer;
-        if (remakePlayer) importer.importBlendShapeNormals = ModelImporterNormals.Calculate;
+        importer.importBlendShapes = false;
         importer.importCameras = false;
         importer.importLights = false;
         importer.importAnimation = true;

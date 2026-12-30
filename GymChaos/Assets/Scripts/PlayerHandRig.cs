@@ -150,8 +150,8 @@ public sealed class PlayerHandRig : MonoBehaviour
     public Transform RuntimeFirstPersonRightUpperArm => firstPersonRightUpperArm;
     public string RuntimeModelResourcePath => modelResource;
     public string RuntimeAnimationResourcePath => animationResource;
-    // The remade player carries its own retargeted clips; class FBX variants share the DEFAULT bundle.
-    private string animationResource = PlayerAnimationBundleResource;
+    // Class FBX variants share the DEFAULT animation bundle.
+    private const string animationResource = PlayerAnimationBundleResource;
     /// <summary>Resource plus look the rig was built for (PlayerMovement rebuilds on change).</summary>
     public string LookKey { get; set; }
     public string MixamoAttackClipSummary =>
@@ -1422,8 +1422,7 @@ public sealed class PlayerHandRig : MonoBehaviour
             // are not the body's height.
             if (renderer == null || renderer.sharedMesh == null || !renderer.enabled ||
                 renderer.gameObject.name.StartsWith("First Person Arms", StringComparison.Ordinal) ||
-                PlayerTopShell.IsShellObject(renderer.gameObject.name) ||
-                PlayerAppearance.IsPartName(renderer.gameObject.name))
+                PlayerTopShell.IsShellObject(renderer.gameObject.name))
             {
                 continue;
             }
@@ -1571,8 +1570,7 @@ public sealed class PlayerHandRig : MonoBehaviour
 
     private static Material[] CreateOpaqueMaterials(Material[] sourceMaterials)
     {
-        // Remade parts are flat colours: no scan atlas behind an empty slot.
-        Texture2D fallbackBaseColor = PlayerAppearance.UsesRemakeBody ? null : LoadPlayerBaseColorTexture();
+        Texture2D fallbackBaseColor = LoadPlayerBaseColorTexture();
         Material[] materials = new Material[sourceMaterials.Length];
         for (int i = 0; i < sourceMaterials.Length; i++)
         {
@@ -1639,13 +1637,6 @@ public sealed class PlayerHandRig : MonoBehaviour
             if (material.HasProperty("_Color"))
             {
                 material.SetColor("_Color", sourceColor);
-            }
-            // Remade parts carry their own matte finish (PlayerAppearance); the Lit default reads as chrome.
-            if (PlayerAppearance.UsesRemakeBody && source != null && source.HasProperty("_Smoothness") &&
-                material.HasProperty("_Smoothness"))
-            {
-                material.SetFloat("_Smoothness", source.GetFloat("_Smoothness"));
-                material.SetFloat("_Metallic", source.HasProperty("_Metallic") ? source.GetFloat("_Metallic") : 0f);
             }
             if (material.HasProperty("_AlphaClip")) material.SetFloat("_AlphaClip", 0f);
             if (material.HasProperty("_ZWrite")) material.SetFloat("_ZWrite", 1f);

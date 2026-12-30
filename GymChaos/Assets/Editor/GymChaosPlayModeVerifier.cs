@@ -2348,8 +2348,8 @@ public static class GymChaosPlayModeVerifier
         }
 
         float headDelta = Mathf.Abs(faceCensor.transform.position.y - head.position.y);
-        // The per-scan calibration is for the DEFAULT scans; a remade model carries
-        // an EyeAnchor and its bar is checked against it (GymChaosVisualStyleVerifier).
+        // The per-scan calibration is for scans; a model with an authored EyeAnchor
+        // carries its own bar position.
         bool anchored = importedVisual != null &&
             GymShared.FindDescendant(importedVisual.RuntimeModelRoot, "EyeAnchor") != null;
         bool calibratedTarget = !anchored && (fighter.Identity == BodybuilderIdentity.Ronnie ||
@@ -2445,7 +2445,7 @@ public static class GymChaosPlayModeVerifier
 
     // Spelled out, not read from the loader's table, so a wrong mapping fails.
     private static string ExpectedAuthoredPath(BodybuilderIdentity identity) =>
-        (GymVersionedLooks.AllSlop ? "Characters/Remake/" : "Characters/Enemies/") +
+        "Characters/Enemies/" +
         identity.ToString().ToLowerInvariant() + "_authored";
 
     private static bool TryGetBakedVerticesInRoot(

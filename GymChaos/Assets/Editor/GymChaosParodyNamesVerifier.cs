@@ -58,20 +58,11 @@ public static class GymChaosParodyNamesVerifier
             {
                 Check(hits, "DisplayName(" + identity + ")", GymVisualStyle.DisplayName(identity, identity.ToString()));
             }
-            for (int i = 0; i < GymVersionedLooks.MemberKeys.Length; i++)
-            {
-                Check(hits, "member label " + i, GymVersionedLooks.MemberLabel(i));
-            }
-            for (int i = 0; i < GymVersionedLooks.VehicleKeys.Length; i++)
-            {
-                Check(hits, "vehicle label " + i, GymVersionedLooks.VehicleLabel(i));
-            }
             string scripts = Path.Combine(Application.dataPath, "Scripts");
             foreach (string file in Directory.GetFiles(scripts, "*.cs", SearchOption.AllDirectories))
             {
                 ScanLiterals(hits, file);
             }
-            CheckFits(hits);
             foreach (string hit in hits) Debug.LogError("GYMCHAOS_PARODY_NAMES_HIT " + hit);
             if (hits.Count > 0) throw new InvalidOperationException(hits.Count + " real names in user-facing text");
             Debug.Log($"GYMCHAOS_PARODY_NAMES_OK protected={Protected.Length}");
@@ -83,29 +74,6 @@ public static class GymChaosParodyNamesVerifier
             return;
         }
         GymChaosVerifierExit.Quit(0);
-    }
-
-    // Name slot: the appearance menu name (22 px in one cell).
-    private static void CheckFits(List<string> hits)
-    {
-        Font body = PersonaMenuStyle.LoadButtonFont(PersonaMenuStyle.BuiltinFont);
-        for (int i = 0; i < GymVersionedLooks.MemberKeys.Length; i++)
-        {
-            Fit(hits, "menu name", GymVersionedLooks.MemberLabel(i), body, 22, GymLockerMenuUI.NameCellWidth(true));
-        }
-        for (int i = 0; i < GymVersionedLooks.VehicleKeys.Length; i++)
-        {
-            Fit(hits, "menu name", GymVersionedLooks.VehicleLabel(i), body, 22, GymLockerMenuUI.NameCellWidth(false));
-        }
-    }
-
-    private static void Fit(List<string> hits, string where, string text, Font font, int size, float width)
-    {
-        font.RequestCharactersInTexture(text, size);
-        float pixels = 0f;
-        foreach (char c in text) if (font.GetCharacterInfo(c, out CharacterInfo info, size)) pixels += info.advance;
-        Debug.Log($"GYMCHAOS_PARODY_NAMES_WIDTH {where} '{text}' {pixels:F0}/{width:F0}");
-        if (pixels <= 0f || pixels > width) hits.Add($"{where} does not fit ({pixels:F0} of {width:F0} px): {text}");
     }
 
     private static void Check(List<string> hits, string where, string text)

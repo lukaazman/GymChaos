@@ -92,7 +92,6 @@ public sealed class GymVehicleDriverSeat : MonoBehaviour
 
     private GymVisitorVehicle vehicle;
     private GymVehicleCabin cabin;
-    private GymVehicleFootwellPose footwellPose;
     private Transform anchor;
     private float groundLocalY;
     private Vector3 aisleEndLocal;
@@ -128,13 +127,6 @@ public sealed class GymVehicleDriverSeat : MonoBehaviour
         cabin = cabinParts;
         groundLocalY = groundLocal;
         aisleEndLocal = aisleSideLocal;
-        if (footwellPose == null && owner != null &&
-            (owner.Identity is BodybuilderIdentity.Arnold or BodybuilderIdentity.Cbum or BodybuilderIdentity.JayCutler) &&
-            owner.UsesRemakeVisual)
-        {
-            footwellPose = gameObject.AddComponent<GymVehicleFootwellPose>();
-            footwellPose.Seat = this;
-        }
         if (anchor == null)
         {
             anchor = new GameObject("Driver Seat Anchor").transform;
@@ -974,10 +966,10 @@ public sealed class GymVehicleDriverSeat : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (footwellPose == null) ApplyCabinPose();
+        ApplyCabinPose();
     }
 
-    internal void ApplyCabinPose()
+    private void ApplyCabinPose()
     {
         if (!isActiveAndEnabled || cabin == null || !HasDriver) return;
         if (State == SeatState.Seated || State == SeatState.Exiting || State == SeatState.Boarding)
@@ -994,8 +986,6 @@ public sealed class GymVehicleDriverSeat : MonoBehaviour
         cabin.FitSteeringWheel(fit.WheelLeftLocal, fit.WheelRightLocal, -angle);
     }
 
-    private const float FootwellToeClearance = 0.24f;
-
     // The standing-height clips need less ankle reach in the low footwell.
     private void KeepFeetAboveFloor()
     {
@@ -1006,12 +996,10 @@ public sealed class GymVehicleDriverSeat : MonoBehaviour
         float ankle = fit.AnkleHeight * scale;
         float side = Mathf.Sign(hinge.x);
         float outer = Mathf.Abs(hinge.x);
-        Vector3 forward = Vector3.forward * Mathf.Sign(hinge.z - floor.z);
-        float frontLimit = hinge.z * forward.z - FootwellToeClearance * scale;
-        LiftLeg(rig.LeftThigh, rig.LeftShin, rig.LeftFoot);
-        LiftLeg(rig.RightThigh, rig.RightShin, rig.RightFoot);
+        LiftLeg(rig.LeftThigh, rig.LeftFoot);
+        LiftLeg(rig.RightThigh, rig.RightFoot);
 
-        void LiftLeg(Transform thigh, Transform shin, Transform foot)
+        void LiftLeg(Transform thigh, Transform foot)
         {
             if (thigh == null || foot == null) return;
             Vector3 footLocal = transform.InverseTransformPoint(foot.position);
@@ -1022,47 +1010,21 @@ public sealed class GymVehicleDriverSeat : MonoBehaviour
             float minimum = lateral < outer - 0.25f
                 ? Mathf.Lerp(inside, sill, Mathf.InverseLerp(outer - 0.45f, outer - 0.25f, lateral))
                 : Mathf.Lerp(sill, road, Mathf.InverseLerp(outer + 0.05f, outer + 0.3f, lateral));
-            if (footwellPose == null)
-            {
-                if (footLocal.y >= minimum) return;
-                Vector3 hip = transform.InverseTransformPoint(thigh.position);
-                Vector3 reach = footLocal - hip;
-                float length = reach.magnitude;
-                if (length < 0.05f) return;
-                float drop = Mathf.Clamp(minimum - hip.y, -0.98f * length, 0.5f * length);
-                Vector3 flat = Vector3.ProjectOnPlane(reach, Vector3.up);
-                Vector3 nose = cabin.TryGetMarker("Wheel", out Vector3 wheel) &&
-                    cabin.TryGetMarker("Seat", out Vector3 seat)
-                    ? Vector3.ProjectOnPlane(wheel - seat, Vector3.up).normalized : Vector3.forward;
-                Vector3 heading = flat.sqrMagnitude > 1e-4f ? flat.normalized : nose;
-                Vector3 target = heading * Mathf.Sqrt(Mathf.Max(0f, length * length - drop * drop)) +
-                    Vector3.up * drop;
-                thigh.rotation = Quaternion.FromToRotation(
-                    transform.TransformDirection(reach), transform.TransformDirection(target)) * thigh.rotation;
-                return;
-            }
-            if (shin == null) return;
-            float insideWeight = 1f - Mathf.InverseLerp(outer - 0.45f, outer - 0.25f, lateral);
-            float forwardAdjustment = Mathf.Abs(hinge.z - floor.z) > 1e-4f
-                ? Mathf.Max(0f, Vector3.Dot(footLocal, forward) - frontLimit) * insideWeight
-                : 0f;
-            if (footLocal.y >= minimum && forwardAdjustment <= 0f) return;
-            footLocal.y = Mathf.Max(footLocal.y, minimum);
-            footLocal -= forward * forwardAdjustment;
-            MixamoScanRetargetAnimator.SolveLeg(thigh, shin, foot, transform.TransformPoint(footLocal));
+            if (footLocal.y >= minimum) return;
+            Vector3 hip = transform.InverseTransformPoint(thigh.position);
+            Vector3 reach = footLocal - hip;
+            float length = reach.magnitude;
+            if (length < 0.05f) return;
+            float drop = Mathf.Clamp(minimum - hip.y, -0.98f * length, 0.5f * length);
+            Vector3 flat = Vector3.ProjectOnPlane(reach, Vector3.up);
+            Vector3 nose = cabin.TryGetMarker("Wheel", out Vector3 wheel) &&
+                cabin.TryGetMarker("Seat", out Vector3 seat)
+                ? Vector3.ProjectOnPlane(wheel - seat, Vector3.up).normalized : Vector3.forward;
+            Vector3 heading = flat.sqrMagnitude > 1e-4f ? flat.normalized : nose;
+            Vector3 target = heading * Mathf.Sqrt(Mathf.Max(0f, length * length - drop * drop)) +
+                Vector3.up * drop;
+            thigh.rotation = Quaternion.FromToRotation(
+                transform.TransformDirection(reach), transform.TransformDirection(target)) * thigh.rotation;
         }
-    }
-}
-
-// Keep the seat's early Update order and correct the remade NPC pose after retargeting.
-[DefaultExecutionOrder(950)]
-internal sealed class GymVehicleFootwellPose : MonoBehaviour
-{
-    internal GymVehicleDriverSeat Seat { private get; set; }
-
-    private void LateUpdate()
-    {
-        if (Seat != null) Seat.ApplyCabinPose();
-        else Destroy(this);
     }
 }

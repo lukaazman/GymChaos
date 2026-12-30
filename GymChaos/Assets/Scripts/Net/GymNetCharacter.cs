@@ -36,9 +36,6 @@ public sealed class GymNetWorldSnapshot
     public string[] brokenPanels;
     public string[] fixerIssueIds;
     public float[] fixerIssueSince;
-    // The host's DEFAULT/POTATO picks; every guest renders these instead of its own.
-    public string[] slopMembers;
-    public string[] slopVehicles;
 }
 
 /// <summary>

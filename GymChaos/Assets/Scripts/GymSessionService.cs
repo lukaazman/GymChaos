@@ -633,10 +633,7 @@ public sealed class GymSessionService : MonoBehaviour
     {
         var world = new GymNetWorldSnapshot
         {
-            brokenPanels = GlassShatterPanel.CaptureShatteredIds(),
-            // The host's appearance table wins for everybody in the room.
-            slopMembers = active != null ? active.slopMembers : null,
-            slopVehicles = active != null ? active.slopVehicles : null
+            brokenPanels = GlassShatterPanel.CaptureShatteredIds()
         };
         if (GymTimeOfDay.Instance != null)
         {
@@ -651,7 +648,6 @@ public sealed class GymSessionService : MonoBehaviour
     public static bool ApplyWorldSnapshot(GymNetWorldSnapshot world)
     {
         if (world == null || GymTimeOfDay.Instance == null) return false;
-        GymVersionedLooks.ApplyHostVersions(world.slopMembers, world.slopVehicles);
         GymTimeOfDay.Instance.RestoreSession(world.worldTime, world.worldDay);
         GlassShatterPanel.ResetShatteredRegistry();
         // Glass the host has repaired since (a repair message may have been missed): grow it back.
