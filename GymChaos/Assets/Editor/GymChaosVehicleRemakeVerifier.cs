@@ -7,7 +7,7 @@ using UnityEngine;
 
 /// <summary>
 /// Remade vehicles (Tools/build_vehicle_*.py). Spawns every visitor vehicle
-/// as a race visual plus the race police car, then checks per style:
+/// as a stand-in visual plus the dispatch police car, then checks per style:
 /// Remake (GYMCHAOS_VISUAL_STYLE=remake): the remake GLB is loaded, four
 /// rolling wheels, a ready cabin with transparent glass and a driver door
 /// that swings 78 degrees, the triangle budget, lamps at night with a
@@ -32,7 +32,8 @@ public static class GymChaosVehicleRemakeVerifier
 
     private static readonly List<GymVisitorVehicle> vehicles = new List<GymVisitorVehicle>();
     private static readonly List<string> failures = new List<string>();
-    private static GymRaceVehicleFactory.Car police;
+    private static GameObject police;
+    private static bool policeLoaded;
     private static Stage stage;
     private static double stageAt;
     private static double startedAt;
@@ -74,6 +75,7 @@ public static class GymChaosVehicleRemakeVerifier
             vehicles.Clear();
             failures.Clear();
             police = null;
+            policeLoaded = false;
             driver = null;
             sawRed = sawBlue = sawRoll = false;
             maxRoll = 0f;
@@ -103,7 +105,7 @@ public static class GymChaosVehicleRemakeVerifier
                     Next(Stage.Loading, now);
                     break;
                 case Stage.Loading:
-                    if (vehicles.TrueForAll(v => v.RaceVisualReady) && police.Ready && now - stageAt > 1d)
+                    if (vehicles.TrueForAll(v => v.StandInReady) && policeLoaded && now - stageAt > 1d)
                     {
                         Next(Stage.Static, now);
                     }
@@ -175,7 +177,7 @@ public static class GymChaosVehicleRemakeVerifier
                     }
                     break;
                 case Stage.Strobe:
-                    GymVehicleLights strobe = police.Holder.GetComponent<GymVehicleLights>();
+                    GymVehicleLights strobe = police.GetComponent<GymVehicleLights>();
                     sawRed |= strobe.StrobeRedLit;
                     sawBlue |= strobe.StrobeBlueLit;
                     Expect(!(strobe.StrobeRedLit && strobe.StrobeBlueLit), "red and blue strobes lit together");
@@ -228,11 +230,29 @@ public static class GymChaosVehicleRemakeVerifier
         for (int i = 0; i < Visitors.Length; i++)
         {
             Vector3 position = new Vector3(400f + i * 16f, 40f, 400f);
-            GymVisitorVehicle vehicle = GymVisitorVehicle.CreateRaceVisual(Visitors[i], position, Quaternion.identity);
+            GymVisitorVehicle vehicle = GymVisitorVehicle.CreateStandInVisual(Visitors[i], position, Quaternion.identity);
             if (!vehicle.IsCloud) GymVehicleLights.Attach(vehicle.transform, Visitors[i].ToString());
             vehicles.Add(vehicle);
         }
-        police = GymRaceVehicleFactory.CreatePoliceCar(new Pose(new Vector3(400f + Visitors.Length * 16f, 40f, 400f), Quaternion.identity));
+        SpawnPoliceCar(new Vector3(400f + Visitors.Length * 16f, 40f, 400f));
+    }
+
+    /// <summary>The cruiser exactly as a dispatch builds it: the director's own load handler.</summary>
+    private static void SpawnPoliceCar(Vector3 position)
+    {
+        GymPoliceDirector director = GymPoliceDirector.EnsureForVerification();
+        System.Reflection.MethodInfo prepare = typeof(GymPoliceDirector).GetMethod("HandlePoliceCarLoaded",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        RuntimeGlbSceneLoader.Request(
+            GymVisualStyle.VehicleAsset(BodybuilderIdentity.Policeman, "BodyBuilders/vehicles/Policecar_lod.glb"),
+            director.transform, position, Quaternion.identity, Vector3.one, "Police Car Arrival", 0,
+            settleOnSupport: false, supportY: position.y,
+            onLoaded: root =>
+            {
+                prepare.Invoke(director, new object[] { root });
+                police = root;
+                policeLoaded = true;
+            });
     }
 
     private static void CheckStatic()
@@ -272,14 +292,14 @@ public static class GymChaosVehicleRemakeVerifier
         }
         string policeAsset = GymVisualStyle.VehicleAsset(BodybuilderIdentity.Policeman, "og");
         Expect(remake ? policeAsset.Contains(GymVisualStyle.RemakeVehicleFolder) : policeAsset == "og", $"police asset {policeAsset}");
-        Expect(police.Model != null && !police.Failed, "police car failed to load");
-        if (police.Model != null)
+        Expect(police != null, "police car failed to load");
+        if (police != null)
         {
-            bool strobeLens = HasMaterial(police.Model, "Lamp_StrobeRed");
+            bool strobeLens = HasMaterial(police, "Lamp_StrobeRed");
             Expect(strobeLens == remake, $"police strobe lens present={strobeLens}");
-            Expect(!remake || police.Seat != null, "police cabin not ready");
-            Expect(!remake || police.Model.GetComponentInChildren<GymVehicleBodyRoll>(true) != null, "police car has no body roll");
-            if (remake) Expect(Triangles(police.Model) <= MaxTriangles, $"police triangles={Triangles(police.Model)}");
+            Expect(!remake || police.GetComponentInChildren<GymVehicleDriverSeat>(true) != null, "police cabin not ready");
+            Expect(!remake || police.GetComponentInChildren<GymVehicleBodyRoll>(true) != null, "police car has no body roll");
+            if (remake) Expect(Triangles(police) <= MaxTriangles, $"police triangles={Triangles(police)}");
         }
     }
 

@@ -252,8 +252,7 @@ public sealed class GokuAura : MonoBehaviour
         combatBlend = Mathf.MoveTowards(combatBlend, combatTarget, dt * (combatTarget > 0f ? 8f : 5f));
         flightBlend = fighter.GokuFlightAuraBlend;
         ignition = Mathf.Min(1f, ignition + dt / FadeInSeconds);
-        CurrentBlend = Mathf.Max(combatBlend,
-            Mathf.Max(flightBlend, fighter.IsGokuRaceFlightActive ? 0.10f : 0f)) * ignition;
+        CurrentBlend = Mathf.Max(combatBlend, flightBlend) * ignition;
         if (CurrentBlend <= 0.001f)
         {
             if (!auraRequested) Hide();

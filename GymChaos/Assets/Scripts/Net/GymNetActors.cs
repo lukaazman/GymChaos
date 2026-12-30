@@ -391,7 +391,7 @@ public sealed class GymNetActorBodies
         Component actor;
         if (car)
         {
-            GymVisitorVehicle vehicle = GymVisitorVehicle.CreateRaceVisual(who, position, Quaternion.identity);
+            GymVisitorVehicle vehicle = GymVisitorVehicle.CreateStandInVisual(who, position, Quaternion.identity);
             actor = vehicle;
             root = vehicle.gameObject;
         }

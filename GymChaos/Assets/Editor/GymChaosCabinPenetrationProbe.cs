@@ -84,7 +84,7 @@ public sealed class GymChaosCabinPenetrationProbe
                 hidden.Add((filter.transform, b));
                 continue;
             }
-            // geometry_0 is a scanned car's body; Body__Shell the race buggy's tub.
+            // geometry_0 is a scanned car's body; Body__Shell an authored car's tub.
             bool shell = name == "geometry_0" || name == "Body__Shell" || name == "Door_Driver__Shell" ||
                 name == "Door_Driver__Glass" || name == "Glass__Body";
             if (!shell || filter.sharedMesh == null) continue;

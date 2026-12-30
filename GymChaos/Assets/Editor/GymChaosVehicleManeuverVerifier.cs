@@ -8,8 +8,7 @@ using UnityEngine;
 /// reversing into its bay, then both leave (the nose-in car backs out). The
 /// path never turns tighter than the bicycle model's minimum radius, no frame
 /// moves a car farther than its speed allows (no teleport or snap), and each
-/// car stops in its bay centre facing the bay's parked direction. Also checks
-/// that keyboard kart steering ramps instead of jumping to full lock.
+/// car stops in its bay centre facing the bay's parked direction.
 /// </summary>
 public static class GymChaosVehicleManeuverVerifier
 {
@@ -95,23 +94,6 @@ public static class GymChaosVehicleManeuverVerifier
         GymChaosVerifierExit.Record(1);
         GymChaosVerifierHooks.Hook(Tick, PlayModeChanged);
         EditorApplication.isPlaying = true;
-    }
-
-    // Digital keys must ramp the steer over several frames and still reach
-    // full lock quickly; letting go returns it to centre.
-    private static void CheckKartKeySteering()
-    {
-        const float dt = 1f / 60f;
-        float steer = GymRaceInput.SmoothKeySteer(0f, 1f, dt);
-        if (steer <= 0f || steer >= 0.5f)
-            throw new InvalidOperationException($"Kart key steer did not ramp: first frame={steer:F2}.");
-        for (int i = 0; i < 18; i++) steer = GymRaceInput.SmoothKeySteer(steer, 1f, dt);
-        if (steer < 0.999f)
-            throw new InvalidOperationException($"Kart key steer too slow: 0.3 s={steer:F2}.");
-        for (int i = 0; i < 18; i++) steer = GymRaceInput.SmoothKeySteer(steer, 0f, dt);
-        if (Mathf.Abs(steer) > 0.001f)
-            throw new InvalidOperationException($"Kart key steer did not return: {steer:F2}.");
-        Debug.Log("GYMCHAOS_KART_KEY_STEER_OK");
     }
 
     private static void PlayModeChanged(PlayModeStateChange change)
@@ -525,7 +507,6 @@ public static class GymChaosVehicleManeuverVerifier
     {
         System.IO.Directory.CreateDirectory("../Logs/agent");
         System.IO.File.WriteAllText("../Logs/agent/vehicle-trace.csv", trace.ToString());
-        CheckKartKeySteering();
         float minimumRadius = GymVisitorVehicle.MinimumTurnRadiusForVerification * RadiusTolerance;
         foreach (Track track in new[] { noseIn, reverseIn })
         {

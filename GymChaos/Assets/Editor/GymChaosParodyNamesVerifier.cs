@@ -9,7 +9,7 @@ using UnityEngine;
 /// Real people and the anime hero appear to the player only under parody
 /// names. Checks every user-facing name source against a deny list: the name
 /// table for each identity, the appearance-menu labels, string literals in the
-/// runtime scripts (dialogue, nametags, race roster, notices). Edit mode, no
+/// runtime scripts (dialogue, nametags, notices). Edit mode, no
 /// scene. Logs GYMCHAOS_PARODY_NAMES_OK.
 /// </summary>
 public static class GymChaosParodyNamesVerifier
@@ -36,7 +36,7 @@ public static class GymChaosParodyNamesVerifier
     // Exact internal strings outside those statements (roam debug label, loaded GLB object names).
     private static readonly HashSet<string> InternalLiterals = new HashSet<string>
     {
-        "\"Jay clear route fallback\"", "\"Arnold Hummer Visitor Vehicle\"", "\"Arnold Hummer Race Car\""
+        "\"Jay clear route fallback\"", "\"Arnold Hummer Visitor Vehicle\"", "\"Arnold Hummer Stand-in Car\""
     };
 
     private static readonly BodybuilderIdentity[] Protected =
@@ -85,14 +85,10 @@ public static class GymChaosParodyNamesVerifier
         GymChaosVerifierExit.Quit(0);
     }
 
-    // Name slots: the race standings row (30 px in 220) and the appearance menu name (22 px in one cell).
+    // Name slot: the appearance menu name (22 px in one cell).
     private static void CheckFits(List<string> hits)
     {
         Font body = PersonaMenuStyle.LoadButtonFont(PersonaMenuStyle.BuiltinFont);
-        foreach (BodybuilderIdentity identity in Protected)
-        {
-            Fit(hits, "race standings", GymVisualStyle.ParodyName(identity).ToUpperInvariant(), body, 30, 220f);
-        }
         for (int i = 0; i < GymVersionedLooks.MemberKeys.Length; i++)
         {
             Fit(hits, "menu name", GymVersionedLooks.MemberLabel(i), body, 22, GymLockerMenuUI.NameCellWidth(true));

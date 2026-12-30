@@ -270,7 +270,7 @@ public sealed class GymLockerMenuUI : MonoBehaviour
     // aligned; a white frame marks the worn colour, locked ones are dimmed.
     /// <summary>
     /// One page of per-object DEFAULT/POTATO plates: two columns, a name over each pair.
-    /// A POTATO plate is disabled until its unlock fires (a talk, a race win).
+    /// A POTATO plate is disabled until its unlock fires (a talk).
     /// </summary>
     private GameObject BuildVersionList(Transform parent, string name, string[] keys,
         out Button[] ogButtons, out Button[] slopButtons, bool members)

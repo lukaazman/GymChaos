@@ -259,11 +259,7 @@ public sealed class GymTimeOfDay : MonoBehaviour
             return;
         }
 
-        // A race keeps its sky: cars never switch their lamps mid-race.
-        if (!GymRaceDirector.IsRaceActive)
-        {
-            Advance(Time.deltaTime * ClockScale);
-        }
+        Advance(Time.deltaTime * ClockScale);
         ApplyVisuals();
     }
 

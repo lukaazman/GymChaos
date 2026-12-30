@@ -200,11 +200,6 @@ public sealed class GymVisitorDirector : MonoBehaviour
     // Verification only: no timed arrivals; forced arrivals and the rest of
     // the visit lifecycle keep running.
     private bool scheduledArrivalsHeldForVerification;
-    /// <summary>
-    /// While the race runs, no visitor car enters or leaves: the visitor road
-    /// is the start grid. Leaving visitors wait at their car.
-    /// </summary>
-    public static bool RaceTrafficHold { get; set; }
 #if UNITY_EDITOR
     public void HoldScheduledArrivalsForVerification()
     {
@@ -1445,7 +1440,7 @@ public bool BeginDepartureForVerification(
         {
             return false;
         }
-        if (!forced && (scheduledArrivalsHeldForVerification || RaceTrafficHold ||
+        if (!forced && (scheduledArrivalsHeldForVerification ||
             Time.unscaledTime < record.nextEligibleRealtime))
         {
             return false;
@@ -1605,11 +1600,6 @@ public bool BeginDepartureForVerification(
         if (record.vehicle != null && record.vehicle.IsBus &&
             !record.vehicle.IsParked && !record.vehicle.IsDriving)
         {
-            if (RaceTrafficHold)
-            {
-                record.leaveAfter = Time.time + 0.5f;
-                return;
-            }
             // The arrival bus already completed its route and was hidden.
             // Bring it back only when Davie is leaving, then let the normal
             // pedestrian approach reach the authored front-side door point.
@@ -1636,11 +1626,6 @@ public bool BeginDepartureForVerification(
         if (!record.agent.HasReachedVehicle)
         {
             record.leaveAfter = Time.time + 0.25f;
-            return;
-        }
-        if (!record.vehicleDepartureStarted && RaceTrafficHold)
-        {
-            record.leaveAfter = Time.time + 0.5f;
             return;
         }
         if (!record.vehicleDepartureStarted)

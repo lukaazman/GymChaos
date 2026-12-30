@@ -5,8 +5,8 @@ using UnityEngine.UI;
 /// The progression journal, drawn with the same Persona sheet as the settings
 /// page and the boot menu: a navy plate with a red edge, red section headers
 /// with slanted rules, Anton headings and Bebas labels. Level and experience,
-/// the four stat trees, today's three goals, the gym-day streak, the race
-/// ladder and what the tutorial has next, plus a live player model in the
+/// the four stat trees, today's three goals, the gym-day streak
+/// and what the tutorial has next, plus a live player model in the
 /// clothes the player wears (drag to turn, wheel to zoom). TAB or I opens it
 /// during normal play; while the tutorial runs it also carries the SKIP button
 /// and the completion card.
@@ -46,8 +46,6 @@ public sealed class GymProgressionJournal : MonoBehaviour
     private readonly Text[] goalLabels = new Text[3];
     private readonly RectTransform[] goalFills = new RectTransform[3];
     private readonly Text[] goalValues = new Text[3];
-    private Text raceTitle;
-    private Text raceLine;
     private Text nextLabel;
     private Button skipButton;
     private float shownXp;
@@ -109,10 +107,6 @@ public sealed class GymProgressionJournal : MonoBehaviour
             return;
         }
 
-        if (GymRaceDirector.IsRaceActive && IsOpen)
-        {
-            Close();
-        }
         if (IsOpen)
         {
             // The page owns the pointer: keep it free and visible over every
@@ -265,7 +259,6 @@ public sealed class GymProgressionJournal : MonoBehaviour
         BuildStats(panel, titleFont, labelFont);
         BuildPreview(panel, labelFont);
         BuildGoals(panel, titleFont, labelFont);
-        BuildRace(panel, titleFont, labelFont);
 
         completionPanel = CreateCompletion(canvasRect, titleFont, labelFont);
         completionPanel.SetActive(false);
@@ -421,17 +414,6 @@ public sealed class GymProgressionJournal : MonoBehaviour
         }
     }
 
-    private void BuildRace(RectTransform panel, Font titleFont, Font labelFont)
-    {
-        SectionHeader(panel, labelFont, "Race Header", "RACE LADDER", ColumnRight, 560f,
-            ColumnRightWidth);
-        raceTitle = Label("Race Difficulty", panel, titleFont, string.Empty, 34,
-            PersonaMenuStyle.Gold, TextAnchor.MiddleLeft, ColumnRight, 600f, ColumnRightWidth, 36f);
-        raceLine = Label("Race Line", panel, labelFont, string.Empty, 24, PersonaMenuStyle.Ink,
-            TextAnchor.UpperLeft, ColumnRight, 640f, ColumnRightWidth, 60f);
-        raceLine.horizontalOverflow = HorizontalWrapMode.Wrap;
-    }
-
     private GameObject CreateCompletion(RectTransform parent, Font titleFont, Font labelFont)
     {
         GameObject sheet = CreateSheet(parent, "Completion Sheet", 880f, 420f);
@@ -456,10 +438,9 @@ public sealed class GymProgressionJournal : MonoBehaviour
         text.rectTransform.offsetMax = Vector2.zero;
 
         Text body = Label("Completion Body", panel, labelFont,
-            "You have seen the floor, the locker, a set, the counter, the journal and a race.\n\n" +
+            "You have seen the floor, the locker, a set, the counter and the journal.\n\n" +
             "TODAY'S GOALS are in the journal: three of them, every gym day.\n" +
-            "NEXT UNLOCK:  higher-level gear in the locker and a harder race.\n" +
-            "The race sign now offers every difficulty you have opened.",
+            "NEXT UNLOCK:  higher-level gear in the locker.",
             26, PersonaMenuStyle.Ink, TextAnchor.UpperLeft, 62f, 128f, 756f, 170f);
         body.horizontalOverflow = HorizontalWrapMode.Wrap;
         body.resizeTextForBestFit = true;
@@ -548,20 +529,13 @@ public sealed class GymProgressionJournal : MonoBehaviour
             SetFill(goalFills[i], Mathf.Clamp01(progress / (float)target));
         }
 
-        raceTitle.text = GymRaceDirector.DifficultyNames[
-            Mathf.Clamp(state.raceDifficultyUnlocked, 0, 2)].ToUpperInvariant();
-        string bestLap = state.raceBestLapMs > 0
-            ? (state.raceBestLapMs / 1000f).ToString("0.00") + " S" : "—";
-        raceLine.text = "STARTS " + state.raceStarts + "   ·   WINS " + state.raceWins +
-            "\nBEST LAP  " + bestLap;
-
         string teaser = !string.IsNullOrEmpty(TeaserPending)
             ? TeaserPending
             : GymTutorialDirector.NextTeaser(state);
         bool tutorial = !string.IsNullOrEmpty(teaser);
         skipButton.gameObject.SetActive(tutorial);
         nextLabel.text = tutorial ? teaser : "Level " + (state.level + 1) +
-            " opens new gear and a harder race.";
+            " opens new gear.";
 
         if (preview != null)
         {

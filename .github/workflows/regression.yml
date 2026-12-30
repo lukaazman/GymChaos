@@ -28,7 +28,7 @@ jobs:
       matrix:
         include:
           - shard: Fixer, members, names, EditMode tests
-            suite: Fixer,MembersCount,VersionedLooks,ParodyNames,GymChaosEditModeTestRunner.Run
+            suite: Fixer,MembersCount,VersionedLooks,ParodyNames,GymChaosEditModeTestRunner.Run,RemovedContent
           - shard: Hits, locker, bus, customize, player build
             suite: EnemyHittable,LockerVisit,DavieBus,PlayerCustomize,GymChaosPlayerScriptCheck.Run
           - shard: Car cabins, manoeuvres, departures, visitors, perimeter
@@ -38,7 +38,7 @@ jobs:
           - shard: Store, enemy AI, death, deadlift, menus, dealer
             suite: ProteinStore,EnemyBehavior,DeathMarker,DeadliftPath,Dropdown,ParkDealer,VisualRebuild
           - shard: Police, unstick, eye bars, seats, looks
-            suite: Overhaul,Police,VisitorUnstick,EyeBar,SeatFit,VisualStyle,VehicleRemake,AppearanceMenu,RoadBarrier
+            suite: Overhaul,Police,VisitorUnstick,EyeBar,VisualStyle,VehicleRemake,AppearanceMenu,RoadBarrier
     uses: ./.github/workflows/unity-suite.yml
     with:
       name: ${{ matrix.shard }}

@@ -4,13 +4,13 @@ using UnityEngine.Rendering;
 
 /// <summary>
 /// Head and tail lights for a car after dark. The lamps are the car's own
-/// lamp geometry made to glow: named lamp parts where the model has them
-/// (the player buggy), otherwise the body triangles whose texture shows the
+/// lamp geometry made to glow: named lamp parts where the model has them,
+/// otherwise the body triangles whose texture shows the
 /// lamps (bright glass at the front, red lenses at the back). One forward
 /// spot lights the road. Attach it to the transform whose forward is the
-/// car's driving direction (visitor car root, police car root, race car
+/// car's driving direction (visitor car root, police car root, stand-in car
 /// holder). The bus and Goku's cloud do not get lights. Lamps are on only
-/// while it is dark and the car is in use (driving, or racing): a parked car
+/// while it is dark and the car is in use (driving): a parked car
 /// stays dark. The glow is added light on the lens, not paint over it.
 /// </summary>
 public sealed class GymVehicleLights : MonoBehaviour
@@ -62,7 +62,7 @@ public sealed class GymVehicleLights : MonoBehaviour
             lateral >= LateralMin && lateral <= LateralMax && height >= HeightMin && height <= HeightMax;
     }
 
-    // Measured per car from Logs/agent/race/atlas_*.png (GymChaosRaceCaptureVerifier).
+    // Measured per car from atlas renders of each car.
     private static readonly Dictionary<string, LampRegion[]> Regions = new Dictionary<string, LampRegion[]>
     {
         ["zyzz"] = new[]
@@ -149,7 +149,7 @@ public sealed class GymVehicleLights : MonoBehaviour
     public bool IsLit => lit && built;
     /// <summary>Verification: glowing lamp pieces taken from the car's own model.</summary>
     public int LampPieceCount => lampObjects.Count;
-    /// <summary>Lamps only while this is true (driving); null means always (race cars).</summary>
+    /// <summary>Lamps only while this is true (driving); null means always.</summary>
     public System.Func<bool> ActiveWhen { get; set; }
     /// <summary>Strobe lenses flash while this is true (police call); null means never.</summary>
     public System.Func<bool> StrobeWhen { get; set; }

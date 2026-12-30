@@ -188,12 +188,9 @@ public static class GymChaosFixerVerifier
                      90d, "the police officer answering Ronnie's death")) yield return step;
         EnemyFighter officer = GymPoliceDirector.LastOfficer;
         yield return 0.5f;
-        // Racing is blocked only while the police are angry: a live officer counts, a dead one does not.
-        Require(GymPoliceDirector.IsPoliceThreat, "a live officer is not a police threat");
         Kill(officer, player);
         foreach (object step in Until(() => member.IsSettledCorpse && ronnie.IsSettledCorpse &&
                      officer.IsSettledCorpse, 20d, "corpses to settle")) yield return step;
-        Require(!GymPoliceDirector.IsPoliceThreat, "Ronnie and the officer are dead and the police still block a race");
         yield return 3f;
         fixers.ScanNowForVerification();
         int issueCount = fixers.CurrentIssues.Count;

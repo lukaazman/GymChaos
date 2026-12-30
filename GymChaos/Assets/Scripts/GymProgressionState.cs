@@ -94,15 +94,6 @@ public sealed class GymProgressionState
     // First-save tutorial: 1..Count is the live lesson, 0 is a save that has
     // never been asked (an old one), GymTutorialSteps.Done is finished.
     public int tutorialStep;
-    public bool tutorialRaceDone;
-
-    // City race minigame records (milliseconds; 0 = no time yet).
-    public int raceStarts;
-    public int raceWins;
-    public int raceBestLapMs;
-    public int raceBestTotalMs;
-    // Highest race difficulty open (0 Easy, 1 Medium, 2 Hard); a win opens the next.
-    public int raceDifficultyUnlocked;
 
     public void Normalize()
     {
@@ -120,11 +111,6 @@ public sealed class GymProgressionState
         loyaltyStamps = Mathf.Clamp(loyaltyStamps, 0, GymExperienceService.MaxLoyaltyStamps);
         loyaltyStampsToday = Mathf.Max(0, loyaltyStampsToday);
         loyaltyRepCounter = Mathf.Max(0, loyaltyRepCounter);
-        raceStarts = Mathf.Max(0, raceStarts);
-        raceWins = Mathf.Max(0, raceWins);
-        raceBestLapMs = Mathf.Max(0, raceBestLapMs);
-        raceBestTotalMs = Mathf.Max(0, raceBestTotalMs);
-        raceDifficultyUnlocked = Mathf.Clamp(raceDifficultyUnlocked, 0, 2);
         tutorialStep = Mathf.Clamp(tutorialStep, 0, GymTutorialSteps.Done);
         // A save that has already played must never be taught the basics again.
         if (tutorialStep == 0 && totalExperience > 0)

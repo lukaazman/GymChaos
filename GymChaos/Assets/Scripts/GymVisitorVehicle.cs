@@ -116,7 +116,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     // cabin; their visitor sits in it while the car moves.
     private GymVehicleCabin cabin;
     private GymVehicleDriverSeat driverSeat;
-    private bool raceVisual;
+    private bool standInVisual;
     private EnemyFighter pendingDriver;
     private bool runtimeVisualReady;
     private bool runtimeVisualLoadFailed;
@@ -129,9 +129,6 @@ public sealed class GymVisitorVehicle : MonoBehaviour
 
     public bool IsParked { get; private set; }
     public bool IsDriving => driveRoutine != null && !waitingForRuntimeVisual;
-    // Race: a visitor car still on the road finishes its route at once (parks
-    // or leaves unseen) instead of driving across the grid.
-    private bool RaceSkip => !raceVisual && GymRaceDirector.IsRaceActive;
     public bool IsLeaving => IsDriving && !drivingIntoParking;
     // A passenger stops for an arriving car only once the car is actually in
     // its vicinity and heading its way, like real parking-lot traffic. Farther
@@ -210,14 +207,13 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     private bool UsesRoadsideBusRoute =>
         IsBus && GymRoadsideBusStop.IsBuilt;
     public bool HasMountedRider => mountedRider != null;
-    public static bool IsGroundTrafficActive => activeGroundTraffic.Count > 0;
     internal static IReadOnlyList<GymVisitorVehicle> ActiveGroundTraffic => activeGroundTraffic;
     // Every vehicle in the scene, parked and flying ones too (road barriers).
     // A net guest disables this component, so the list follows the object.
     private static readonly List<GymVisitorVehicle> all = new List<GymVisitorVehicle>();
     internal static IReadOnlyList<GymVisitorVehicle> All => all;
     internal bool IsArriving => IsDriving && drivingIntoParking;
-    // Local box of the body; a race visual (a net guest's stand-in too) has no collider.
+    // Local box of the body; a stand-in visual (net guest) has no collider.
     private Bounds measuredBody;
     internal Bounds BodyBox => TryGetComponent(out BoxCollider box)
         ? new Bounds(box.center, box.size)
@@ -443,33 +439,32 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     }
 
     /// <summary>
-    /// Race-only car for <paramref name="identity"/>: the visitor car's visual,
+    /// Network stand-in car for <paramref name="identity"/>: the visitor car's visual,
     /// cabin, driver seat and rolling wheels, without a route, physical body or
-    /// engine audio (the race kart owns physics and sound). Arnold's Hummer
-    /// loads asynchronously; <see cref="RaceVisualReady"/> turns true with it.
+    /// engine audio (the host owns physics and sound). Arnold's Hummer
+    /// loads asynchronously; <see cref="StandInReady"/> turns true with it.
     /// </summary>
-    public static GymVisitorVehicle CreateRaceVisual(BodybuilderIdentity identity, Vector3 position, Quaternion rotation)
+    public static GymVisitorVehicle CreateStandInVisual(BodybuilderIdentity identity, Vector3 position, Quaternion rotation)
     {
-        GameObject root = new GameObject(identity + " Race Car");
+        GameObject root = new GameObject(identity + " Stand-in Car");
         GymVisitorVehicle vehicle = root.AddComponent<GymVisitorVehicle>();
         vehicle.identity = identity;
         vehicle.remakeAsset = GymVisualStyle.RemakeVehicleAsset(identity);
-        vehicle.raceVisual = true;
+        vehicle.standInVisual = true;
         vehicle.ConfigureRoute(0);
         root.transform.SetPositionAndRotation(position, rotation);
         if (vehicle.IsBus)
         {
-            // Chaos race: Davie's bus races with the cars.
             RuntimeGlbSceneLoader.Request(
                 vehicle.BusAsset,
                 root.transform,
                 root.transform.position,
                 root.transform.rotation,
                 vehicle.remakeAsset != null ? Vector3.one : Vector3.one * DavieBusTargetLength,
-                "Davie Bus Race Car",
+                "Davie Bus Stand-in Car",
                 root.layer,
                 settleOnSupport: true,
-                supportY: position.y - RaceGroundOffset,
+                supportY: position.y - StandInGroundOffset,
                 onLoaded: vehicle.FinalizeRuntimeBus);
         }
         else if (vehicle.remakeAsset != null)
@@ -480,10 +475,10 @@ public sealed class GymVisitorVehicle : MonoBehaviour
                 root.transform.position,
                 root.transform.rotation,
                 Vector3.one,
-                identity + " Remake Race Car",
+                identity + " Remake Stand-in Car",
                 root.layer,
                 settleOnSupport: true,
-                supportY: position.y - RaceGroundOffset,
+                supportY: position.y - StandInGroundOffset,
                 onLoaded: vehicle.FinalizeRuntimeRemake);
         }
         else if (vehicle.IsArnold)
@@ -494,10 +489,10 @@ public sealed class GymVisitorVehicle : MonoBehaviour
                 root.transform.position,
                 root.transform.rotation,
                 Vector3.one,
-                "Arnold Hummer Race Car",
+                "Arnold Hummer Stand-in Car",
                 root.layer,
                 settleOnSupport: true,
-                supportY: position.y - RaceGroundOffset,
+                supportY: position.y - StandInGroundOffset,
                 onLoaded: vehicle.FinalizeRuntimeArnold);
         }
         else
@@ -505,13 +500,13 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             GameObject prefab = Resources.Load<GameObject>(GetResource(identity));
             if (prefab == null)
             {
-                Debug.LogError($"GYMCHAOS_VEHICLE_MODEL_MISSING identity={identity} race=1");
+                Debug.LogError($"GYMCHAOS_VEHICLE_MODEL_MISSING identity={identity} standIn=1");
                 vehicle.runtimeVisualLoadFailed = true;
             }
             else
             {
                 GameObject visual = Instantiate(prefab, root.transform);
-                visual.name = identity + " Race Car Model";
+                visual.name = identity + " Stand-in Car Model";
                 vehicle.FitVisual(visual, GymOutdoorBuilder.ParkingVehicleTargetLength);
                 vehicle.ApplyOriginalMaterial(visual);
                 vehicle.AddPhysicalBody(visual);
@@ -519,15 +514,15 @@ public sealed class GymVisitorVehicle : MonoBehaviour
                 vehicle.runtimeVisualReady = true;
             }
         }
-        // Wheels roll with the kart; the kart drives the visual root.
+        // Wheels roll while the owner of this car moves the root.
         GymVehicleWheelSpinner.Attach(root, () => true);
         vehicle.IsParked = false;
         return vehicle;
     }
 
-    /// <summary>Height of a race car root above the road: tyres touch the road this far below it.</summary>
-    public static float RaceGroundOffset => RouteHeightAboveFloor + TyreContactSink;
-    public bool RaceVisualReady => runtimeVisualReady || runtimeVisualLoadFailed;
+    /// <summary>Height of a stand-in car root above the road: tyres touch the road this far below it.</summary>
+    public static float StandInGroundOffset => RouteHeightAboveFloor + TyreContactSink;
+    public bool StandInReady => runtimeVisualReady || runtimeVisualLoadFailed;
 
     public void DriveIn(Action onParked)
     {
@@ -778,21 +773,6 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             followedSegment = 1;
             while (followedSegment < path.Count - 1 && lengths[followedSegment] <= progress)
                 followedSegment++;
-            if (RaceSkip)
-            {
-                // Race: the car finishes its route unseen.
-                Vector3 last = path[path.Count - 1];
-                Vector3 leg = Vector3.ProjectOnPlane(last - path[path.Count - 2], Vector3.up);
-                if (leg.sqrMagnitude > 0.0001f)
-                {
-                    leg.Normalize();
-                    Vector3 facing = reverse ? -leg : leg;
-                    transform.SetPositionAndRotation(
-                        last + facing * (UsesRoadsideBusRoute ? 0f : rearAxle),
-                        Quaternion.LookRotation(facing, Vector3.up));
-                }
-                break;
-            }
             int steps = Mathf.Max(1, Mathf.CeilToInt(Time.deltaTime / MaxGroundRouteDeltaTime));
             float dt = Time.deltaTime / steps;
             float clearance = float.PositiveInfinity;
@@ -1431,11 +1411,11 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         }
         visual.name = identity + " Remake Vehicle Model";
         // The remade GLBs already face root +Z. Goku's cloud keeps its own
-        // visitor length; the race fits every body to the bay length as before.
-        FitVisual(visual, IsCloud && !raceVisual ? CloudTargetLength : GymOutdoorBuilder.ParkingVehicleTargetLength,
+        // visitor length; a stand-in car fits every body to the bay length.
+        FitVisual(visual, IsCloud && !standInVisual ? CloudTargetLength : GymOutdoorBuilder.ParkingVehicleTargetLength,
             centerHorizontally: true);
         AddPhysicalBody(visual);
-        if (IsCloud && !raceVisual)
+        if (IsCloud && !standInVisual)
         {
             CreateRiderAnchor(visual);
             if (pendingRider != null) MountRider(pendingRider);
@@ -1675,7 +1655,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         float duration = Mathf.Max(1.15f, lengthEstimate / CloudSpeed);
         float elapsed = 0f;
         Vector3 previous = start;
-        while (elapsed < duration && !RaceSkip)
+        while (elapsed < duration)
         {
             elapsed += Time.deltaTime;
             float t = Mathf.Clamp01(elapsed / duration);
@@ -1823,7 +1803,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             {
                 currentDriveSpeed = 0f;
                 holdingInBay = leavingBay;
-                while (!RaceSkip && !IsAisleClear(leavingBay)) yield return null;
+                while (!IsAisleClear(leavingBay)) yield return null;
             }
             holdingInBay = false;
             yield return FollowPath(
@@ -2763,9 +2743,9 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         Bounds localBounds = default;
         bool measured = visual != null && TryGetOrientedLocalBounds(visual, transform, out localBounds);
         if (measured) measuredBody = localBounds;
-        if (raceVisual)
+        if (standInVisual)
         {
-            // The race kart sphere owns the physics; keep only the shadow proxy.
+            // A stand-in car has no physics of its own; keep only the shadow proxy.
             if (visual != null) GymShadowProxy.Apply(visual);
             return;
         }
