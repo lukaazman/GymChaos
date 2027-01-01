@@ -38,16 +38,14 @@ public sealed class GymHomelessAgent : MonoBehaviour
     }
 
     public const string ObjectName = "Homeless Guy";
-    public static string FirstName => GymVisualStyle.HomelessName("Hank");
-    public static string DisplayName => "homeless " + FirstName;
+    public const string FirstName = "Hank";
+    public const string DisplayName = "homeless " + FirstName;
     // A slight older man, shorter than the gym's bodybuilders; at this
     // height he lies on the bag and crawls in and out of the 1.3x tent
     // without touching the canvas.
     public const float GameplayHeight = 1.9f;
-    private static string ResourcePath => GymVersionedLooks.IsSlop("hank")
-        ? GymVisualStyle.ModelPath(GymVisualStyle.HomelessFile) : "Characters/Homeless/homeless_guy_authored";
-    private static string TexturePath => GymVersionedLooks.IsSlop("hank")
-        ? GymVisualStyle.TexturePath(GymVisualStyle.HomelessFile) : "Characters/Textures/homeless_guy";
+    private const string ResourcePath = "Characters/Homeless/homeless_guy_authored";
+    private const string TexturePath = "Characters/Textures/homeless_guy";
     // Day plan on GymTimeOfDay.Time01 (sunrise 0.12-0.27, dusk 0.68-0.84).
     public const float WakeTime01 = 0.14f;
     // He should be lying in the tent by the time it is properly dark.
@@ -641,7 +639,7 @@ public sealed class GymHomelessAgent : MonoBehaviour
         }
         GameObject bar = new GameObject(ObjectName + " Black Eye Bar");
         EyeBar = bar.AddComponent<FaceCensorSettings>();
-        EyeBar.Configure(profile, head, 9137, !GymVersionedLooks.IsSlop("hank"));
+        EyeBar.Configure(profile, head, 9137);
         if (GetComponent<ScreenSpaceCharacterLabel>() == null)
         {
             gameObject.AddComponent<ScreenSpaceCharacterLabel>().ConfigureStandalone(

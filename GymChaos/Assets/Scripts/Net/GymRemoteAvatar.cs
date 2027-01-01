@@ -119,7 +119,7 @@ public sealed class GymRemoteAvatar : MonoBehaviour
     public GymCharacterSave LookShown { get; private set; }
     public string NameShown => DisplayName(false);
 
-    /// <summary>A peer's name and look arrived: relabel, and rebuild a remade body when it changed.</summary>
+    /// <summary>A peer's name and look arrived: relabel, and rebuild the body when its height changed.</summary>
     public void ApplyLook(GymCharacterSave look)
     {
         if (look == null) return;
@@ -127,7 +127,7 @@ public sealed class GymRemoteAvatar : MonoBehaviour
         LookShown = look;
         if (!changed) return;
         if (label != null) label.ConfigureStandalone(modelBody, DisplayName(IsCorpse), 0.25f);
-        if (hasPose && (PlayerAppearance.UsesRemakeBody || look.heightCm != PlayerAppearance.DefaultMaleHeight))
+        if (hasPose && look.heightCm != PlayerAppearance.DefaultMaleHeight)
             Rebuild(lastPose);
     }
 
@@ -154,7 +154,6 @@ public sealed class GymRemoteAvatar : MonoBehaviour
         ClearHeadwear();
         bottomShell = null;
         bottomPending = false;
-        PlayerAppearance.ReleaseMaterials(model);
         if (model != null) Destroy(model);
         model = null;
         modelBody = null;
@@ -185,14 +184,6 @@ public sealed class GymRemoteAvatar : MonoBehaviour
         for (int i = 0; i < animators.Length; i++) animators[i].enabled = false;
 
         modelBody = model.GetComponentInChildren<SkinnedMeshRenderer>(true);
-        if (PlayerAppearance.UsesRemakeBody)
-        {
-            PlayerAppearance.ApplyBody(model, LookShown ?? DefaultLook,
-                GymClassCatalog.TryGet(ClassIdFor(pose.classIndex) ?? string.Empty, out GymClassDefinition definition)
-                    ? definition : null);
-            foreach (SkinnedMeshRenderer part in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-                if (part.name == PlayerAppearance.BodyMeshName) modelBody = part;
-        }
         FitModel(prefab, pose);
         ApplyOutfit(pose);
         ApplyBottoms(pose);
@@ -205,18 +196,10 @@ public sealed class GymRemoteAvatar : MonoBehaviour
             " headwear=" + headwearShown + " bottom=" + bottomShown + "/" + bottomColorShown);
     }
 
-    private static readonly GymCharacterSave DefaultLook = new GymCharacterSave();
-
-    private static string ClipResource =>
-        PlayerAppearance.UsesRemakeBody ? PlayerAppearance.RemakeModel : PlayerHandRig.DefaultModelResource;
+    private static string ClipResource => PlayerHandRig.DefaultModelResource;
 
     private static GameObject LoadModel(int classIndex)
     {
-        if (PlayerAppearance.UsesRemakeBody)
-        {
-            GameObject remade = Resources.Load<GameObject>(PlayerAppearance.RemakeModel);
-            if (remade != null) return remade;
-        }
         string classId = ClassIdFor(classIndex);
         if (!string.IsNullOrEmpty(classId))
         {
@@ -249,18 +232,10 @@ public sealed class GymRemoteAvatar : MonoBehaviour
         model.transform.position += Vector3.up * (transform.position.y - bounds.min.y);
     }
 
-    // The body alone: remade hair and outfit parts would add height and shrink the fit.
     private static Bounds Measure(Renderer[] renderers)
     {
         Bounds bounds = renderers[0].bounds;
-        bool any = false;
-        for (int i = 0; i < renderers.Length; i++)
-        {
-            if (PlayerAppearance.IsPartName(renderers[i].name)) continue;
-            if (!any) bounds = renderers[i].bounds;
-            else bounds.Encapsulate(renderers[i].bounds);
-            any = true;
-        }
+        for (int i = 1; i < renderers.Length; i++) bounds.Encapsulate(renderers[i].bounds);
         return bounds;
     }
 
@@ -269,14 +244,6 @@ public sealed class GymRemoteAvatar : MonoBehaviour
         GymShirtColor shirt = Sane((GymShirtColor)pose.shirt, GymShirtColor.Black);
         GymTopStyle top = Sane((GymTopStyle)pose.top, GymTopStyle.TankTop);
         Texture2D texture = Resources.Load<Texture2D>(PlayerCosmeticLoadout.GetOutfitTexturePath(top, shirt));
-        if (PlayerAppearance.UsesRemakeBody)
-        {
-            PlayerAppearance.SetOutfit(model, top, shirt, Sane((GymBottomStyle)pose.bottom, GymBottomStyle.Shorts),
-                Sane((GymShirtColor)pose.bottomColor, GymShirtColor.Black), (LookShown ?? DefaultLook).hair,
-                Sane((GymHeadwear)pose.headwear, GymHeadwear.None));
-            OutfitTextureShown = texture != null ? texture.name : string.Empty;
-            return;
-        }
         if (texture == null) texture = Resources.Load<Texture2D>("Characters/Textures/player_authored");
         if (texture == null) return;
         SkinnedMeshRenderer[] renderers = model.GetComponentsInChildren<SkinnedMeshRenderer>(true);
@@ -311,8 +278,6 @@ public sealed class GymRemoteAvatar : MonoBehaviour
     private void AttachBottomShell()
     {
         if (modelBody == null || modelBody.sharedMesh == null) return;
-        // The remade body wears authored outfit parts (PlayerAppearance.SetOutfit), no shells.
-        if (PlayerAppearance.UsesRemakeBody) return;
         PlayerTopShell.Style style = bottomShown == GymBottomStyle.Pants
             ? PlayerTopShell.Pants : PlayerTopShell.Shorts;
         Texture2D fabric = Resources.Load<Texture2D>(bottomShown == GymBottomStyle.Pants

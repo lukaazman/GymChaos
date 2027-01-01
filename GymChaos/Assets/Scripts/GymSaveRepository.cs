@@ -165,7 +165,7 @@ public sealed class GymSaveRepository
         if (data.version < 2) data.hasWorld = true;
         data.characterRevision = Math.Max(0, data.characterRevision);
         data.worldRevision = Math.Max(0, data.worldRevision);
-        // Before the DEFAULT/POTATO split every save carries one standard character:
+        // Saves before version 4 carry one standard character:
         // a default look and name, with no create screen waiting on load.
         if (data.version < 4)
         {
@@ -177,11 +177,6 @@ public sealed class GymSaveRepository
             data.hairColor = 0;
             data.facialHair = 0;
         }
-        // Before version 5 nothing was switched per character or per vehicle.
-        data.slopMembers = CleanKeys(data.slopMembers, GymVersionedLooks.MemberKeys);
-        data.slopVehicles = CleanKeys(data.slopVehicles, GymVersionedLooks.VehicleKeys);
-        data.unlockedMembers = CleanKeys(data.unlockedMembers, GymVersionedLooks.MemberKeys);
-        data.unlockedVehicles = CleanKeys(data.unlockedVehicles, GymVersionedLooks.VehicleKeys);
         data.version = GymCharacterSave.CurrentVersion;
         data.progression.Normalize();
         data.oneShotRewards = data.oneShotRewards ?? Array.Empty<string>();
@@ -208,20 +203,6 @@ public sealed class GymSaveRepository
     {
         if (!ValidId(slotId)) throw new ArgumentException("Invalid character identity.", nameof(slotId));
         return Path.Combine(directory, slotId + ".json");
-    }
-
-    /// <summary>Only known identifiers, each at most once (an untrusted or edited file).</summary>
-    private static string[] CleanKeys(string[] source, string[] known)
-    {
-        if (source == null || source.Length == 0) return Array.Empty<string>();
-        var result = new System.Collections.Generic.List<string>();
-        for (int i = 0; i < source.Length; i++)
-        {
-            string key = source[i];
-            if (string.IsNullOrEmpty(key) || Array.IndexOf(known, key) < 0 || result.Contains(key)) continue;
-            result.Add(key);
-        }
-        return result.ToArray();
     }
 
     private static bool ValidId(string id) => id != null && id.Length == 32 && Guid.TryParseExact(id, "N", out _);

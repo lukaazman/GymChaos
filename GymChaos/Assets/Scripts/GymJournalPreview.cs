@@ -6,8 +6,8 @@ using UnityEngine.Rendering;
 /// player wears right now, playing the authored idle clip on a loop, in front
 /// of its own camera and render texture. Dragging turns it, the wheel zooms it.
 /// It lives far below the gym so the world never shows behind it.
-/// The customize screen uses it as the turntable: with a look it shows the
-/// remade body (Remake style) and keeps a fixed frame, so height reads.
+/// The customize screen uses it as the turntable: with a look it keeps a fixed
+/// frame, so height reads.
 /// </summary>
 public sealed class GymJournalPreview : MonoBehaviour
 {
@@ -296,13 +296,12 @@ public sealed class GymJournalPreview : MonoBehaviour
     private void RebuildBody(string classId, GymProgressionState state)
     {
         ClearHeadwear();
-        PlayerAppearance.ReleaseMaterials(model);
         if (model != null) Destroy(model);
         model = null;
         modelBody = null;
         head = null;
 
-        // One player body: the DEFAULT class scan. There is no POTATO player.
+        // One player body: the DEFAULT class scan.
         GameObject prefab = null;
         if (!string.IsNullOrEmpty(classId))
         {
@@ -404,7 +403,7 @@ public sealed class GymJournalPreview : MonoBehaviour
                 MeshFilter filter = renderers[i].GetComponent<MeshFilter>();
                 if (filter != null) mesh = filter.sharedMesh;
             }
-            if (mesh == null || PlayerAppearance.IsPartName(renderers[i].name)) continue;  // body height only
+            if (mesh == null) continue;
             Matrix4x4 matrix = renderers[i].transform.localToWorldMatrix;
             Vector3[] vertices = mesh.vertices;
             for (int v = 0; v < vertices.Length; v++)

@@ -29,8 +29,6 @@ public sealed class FaceCensorSettings : MonoBehaviour
 {
     [SerializeField] private FaceCensorProfile profile;
     private GameObject deathMarkers;
-    // POTATO versions keep their faces; the bar belongs to the DEFAULT model.
-    private bool barEnabled = true;
 
     public float ConfiguredFaceDepth => profile.FaceDepth;
     public Vector2 ConfiguredSize => profile.Size;
@@ -43,9 +41,8 @@ public sealed class FaceCensorSettings : MonoBehaviour
         profile.ProfileCoverage = value.ProfileCoverage;
         profile.FaceDepth = value.FaceDepth;
 
-        // A character on its POTATO model has no bar to re-shape.
         MeshFilter filter = GetComponent<MeshFilter>();
-        if (filter != null && barEnabled)
+        if (filter != null)
         {
             Mesh previousMesh = filter.sharedMesh;
             filter.sharedMesh = CreateCurvedFaceShell(profile);
@@ -69,7 +66,7 @@ public sealed class FaceCensorSettings : MonoBehaviour
     }
 
     public void Configure(
-        FaceCensorProfile value, Transform head, int textureSeed, bool showBlackBar = true)
+        FaceCensorProfile value, Transform head, int textureSeed)
     {
         profile = value;
         transform.SetParent(head, false);
@@ -87,12 +84,6 @@ public sealed class FaceCensorSettings : MonoBehaviour
             $"barWorld={transform.position} barScale={transform.lossyScale} " +
             $"barForward={transform.forward} local={profile.LocalPosition} " +
             $"euler={profile.LocalEulerAngles} size={profile.Size} depth={profile.FaceDepth}", this);
-
-        barEnabled = showBlackBar;
-        if (!showBlackBar)
-        {
-            return;
-        }
 
         MeshFilter filter = gameObject.AddComponent<MeshFilter>();
         filter.sharedMesh = CreateCurvedFaceShell(profile);

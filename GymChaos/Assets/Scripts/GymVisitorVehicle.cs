@@ -110,7 +110,6 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     private bool parksReversed;
     private Coroutine driveRoutine;
     private Transform riderAnchor;
-    private EnemyFighter pendingRider;
     private EnemyFighter mountedRider;
     // Driven cars (not Goku's cloud, not Davie's bus) have a see-through
     // cabin; their visitor sits in it while the car moves.
@@ -199,11 +198,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     public bool IsCloud => identity == BodybuilderIdentity.Goku;
     public bool IsBus => identity == BodybuilderIdentity.Davie;
     public bool IsArnold => identity == BodybuilderIdentity.Arnold;
-    // Remake style: every visitor vehicle is a GLB (GymVisualStyle.Vehicles).
-    private string remakeAsset;
-    internal bool UsesRemakeVisual => remakeAsset != null;
-    private bool NeedsRuntimeVisual => IsBus || IsArnold || remakeAsset != null;
-    private string BusAsset => remakeAsset ?? DavieBusAsset;
+    private bool NeedsRuntimeVisual => IsBus || IsArnold;
     private bool UsesRoadsideBusRoute =>
         IsBus && GymRoadsideBusStop.IsBuilt;
     public bool HasMountedRider => mountedRider != null;
@@ -224,8 +219,6 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     {
         get
         {
-            // The remade bodies are flat-coloured: their own loaded model is the look.
-            if (remakeAsset != null) return runtimeVisualReady;
             Renderer[] renderers = GetComponentsInChildren<Renderer>(true);
             for (int r = 0; r < renderers.Length; r++)
             {
@@ -312,9 +305,6 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     public Vector3 DepartureJunctionPointForVerification => departureJunctionPoint;
     public Vector3 DepartureRoadPointForVerification => departureRoadPoint;
     public bool RuntimeVisualReadyForVerification => !NeedsRuntimeVisual || runtimeVisualReady;
-    /// <summary>The model this vehicle loads: remake GLB, DEFAULT GLB or DEFAULT Resources path.</summary>
-    public string VisualAssetForVerification =>
-        remakeAsset ?? (IsBus ? DavieBusAsset : IsArnold ? ArnoldHummerAsset : GetResource(identity));
     public Bounds RuntimeVisualBoundsForVerification
     {
         get
@@ -349,7 +339,6 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         GameObject root = new GameObject(identity + " Visitor Vehicle");
         GymVisitorVehicle vehicle = root.AddComponent<GymVisitorVehicle>();
         vehicle.identity = identity;
-        vehicle.remakeAsset = GymVisualStyle.RemakeVehicleAsset(identity);
         vehicle.player = player;
         vehicle.ConfigureRoute(slot);
         // Davie's bus never starts parked at the stop: it waits hidden at the
@@ -357,35 +346,21 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         if (vehicle.UsesRoadsideBusRoute) initiallyParked = false;
         root.transform.position = initiallyParked ? vehicle.parkingPoint : vehicle.roadPoint;
         root.transform.rotation = vehicle.ParkedRotation;
-        GameObject prefab = vehicle.IsBus || vehicle.remakeAsset != null ? null : Resources.Load<GameObject>(resource);
+        GameObject prefab = vehicle.IsBus ? null : Resources.Load<GameObject>(resource);
         if (vehicle.IsBus)
         {
             GymRoadsideBusStop.SetDavieDynamicBusActive(true);
             RuntimeGlbSceneLoader.Request(
-                vehicle.BusAsset,
+                DavieBusAsset,
                 root.transform,
                 root.transform.position,
                 root.transform.rotation,
-                vehicle.remakeAsset != null ? Vector3.one : Vector3.one * DavieBusTargetLength,
+                Vector3.one * DavieBusTargetLength,
                 "Davie Bus Visitor Vehicle",
                 root.layer,
                 settleOnSupport: true,
                 supportY: vehicle.VisualSupportY,
                 onLoaded: vehicle.FinalizeRuntimeBus);
-        }
-        else if (vehicle.remakeAsset != null)
-        {
-            RuntimeGlbSceneLoader.Request(
-                vehicle.remakeAsset,
-                root.transform,
-                root.transform.position,
-                root.transform.rotation,
-                Vector3.one,
-                identity + " Remake Visitor Vehicle",
-                root.layer,
-                settleOnSupport: true,
-                supportY: vehicle.VisualSupportY,
-                onLoaded: vehicle.FinalizeRuntimeRemake);
         }
         else if (vehicle.IsArnold)
         {
@@ -422,7 +397,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             Debug.LogError($"GYMCHAOS_VEHICLE_MODEL_MISSING identity={identity} path={resource}");
         }
         vehicle.CreateEngineAudio();
-        if (!vehicle.IsCloud && (!vehicle.IsBus || vehicle.remakeAsset != null))
+        if (!vehicle.IsCloud && !vehicle.IsBus)
         {
             // The root faces the way the car drives and parks.
             // Lamps only while driving: a parked car stays dark.
@@ -449,37 +424,22 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         GameObject root = new GameObject(identity + " Stand-in Car");
         GymVisitorVehicle vehicle = root.AddComponent<GymVisitorVehicle>();
         vehicle.identity = identity;
-        vehicle.remakeAsset = GymVisualStyle.RemakeVehicleAsset(identity);
         vehicle.standInVisual = true;
         vehicle.ConfigureRoute(0);
         root.transform.SetPositionAndRotation(position, rotation);
         if (vehicle.IsBus)
         {
             RuntimeGlbSceneLoader.Request(
-                vehicle.BusAsset,
+                DavieBusAsset,
                 root.transform,
                 root.transform.position,
                 root.transform.rotation,
-                vehicle.remakeAsset != null ? Vector3.one : Vector3.one * DavieBusTargetLength,
+                Vector3.one * DavieBusTargetLength,
                 "Davie Bus Stand-in Car",
                 root.layer,
                 settleOnSupport: true,
                 supportY: position.y - StandInGroundOffset,
                 onLoaded: vehicle.FinalizeRuntimeBus);
-        }
-        else if (vehicle.remakeAsset != null)
-        {
-            RuntimeGlbSceneLoader.Request(
-                vehicle.remakeAsset,
-                root.transform,
-                root.transform.position,
-                root.transform.rotation,
-                Vector3.one,
-                identity + " Remake Stand-in Car",
-                root.layer,
-                settleOnSupport: true,
-                supportY: position.y - StandInGroundOffset,
-                onLoaded: vehicle.FinalizeRuntimeRemake);
         }
         else if (vehicle.IsArnold)
         {
@@ -523,6 +483,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     /// <summary>Height of a stand-in car root above the road: tyres touch the road this far below it.</summary>
     public static float StandInGroundOffset => RouteHeightAboveFloor + TyreContactSink;
     public bool StandInReady => runtimeVisualReady || runtimeVisualLoadFailed;
+    public bool StandInLoaded => runtimeVisualReady;
 
     public void DriveIn(Action onParked)
     {
@@ -1287,7 +1248,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         {
             Debug.LogError(
                 IsBus
-                    ? $"GYMCHAOS_DAVIE_BUS_ROUTE_WITHOUT_VISUAL path={BusAsset}"
+                    ? $"GYMCHAOS_DAVIE_BUS_ROUTE_WITHOUT_VISUAL path={DavieBusAsset}"
                     : $"GYMCHAOS_ARNOLD_HUMMER_ROUTE_WITHOUT_VISUAL path={ArnoldHummerAsset}",
                 this);
             if (IsBus)
@@ -1379,51 +1340,19 @@ public sealed class GymVisitorVehicle : MonoBehaviour
             GymRoadsideBusStop.SetDavieDynamicBusActive(false);
             Debug.LogError(
                 $"GYMCHAOS_VEHICLE_MODEL_MISSING identity={identity} " +
-                $"path={BusAsset}", this);
+                $"path={DavieBusAsset}", this);
             return;
         }
 
         visual.name = identity + " Vehicle Model";
-        if (remakeAsset == null) ApplyLiveryMaterial(visual);
-        else
-        {
-            // The DEFAULT bus GLB is one unit long and scaled by the target length;
-            // the remade bus is modelled in metres and is fitted instead.
-            GymRoadsideBusStop.FitRemakeBus(visual, DavieBusTargetLength);
-            GymVehicleBodyRoll.Attach(visual.transform, transform);
-        }
+        ApplyLiveryMaterial(visual);
         AddPhysicalBody(visual);
         runtimeVisualReady = true;
         Debug.Log(
-            $"GYMCHAOS_DAVIE_VISITOR_BUS_READY path={BusAsset} " +
+            $"GYMCHAOS_DAVIE_VISITOR_BUS_READY path={DavieBusAsset} " +
             $"length={DavieBusTargetLength:F2} roadside=1 " +
             $"passengerPoint={PassengerPoint}",
             this);
-    }
-
-    private void FinalizeRuntimeRemake(GameObject visual)
-    {
-        if (visual == null)
-        {
-            runtimeVisualLoadFailed = true;
-            Debug.LogError($"GYMCHAOS_VEHICLE_MODEL_MISSING identity={identity} path={remakeAsset}", this);
-            return;
-        }
-        visual.name = identity + " Remake Vehicle Model";
-        // The remade GLBs already face root +Z. Goku's cloud keeps its own
-        // visitor length; a stand-in car fits every body to the bay length.
-        FitVisual(visual, IsCloud && !standInVisual ? CloudTargetLength : GymOutdoorBuilder.ParkingVehicleTargetLength,
-            centerHorizontally: true);
-        AddPhysicalBody(visual);
-        if (IsCloud && !standInVisual)
-        {
-            CreateRiderAnchor(visual);
-            if (pendingRider != null) MountRider(pendingRider);
-        }
-        else AttachCabin(visual);
-        if (!IsCloud) GymVehicleBodyRoll.Attach(visual.transform, transform);
-        runtimeVisualReady = true;
-        Debug.Log($"GYMCHAOS_REMAKE_VEHICLE_READY identity={identity} path={remakeAsset}", this);
     }
 
     private void FinalizeRuntimeArnold(GameObject visual)
@@ -1492,7 +1421,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         }
         Vector3 local = transform.InverseTransformPoint(worldPoint);
         float top = bodyCollider.center.y + bodyCollider.size.y * 0.5f;
-        // Window line from the seated body, not the box: remade bodies are taller.
+        // Window line from the seated body, not the box: tall bodies.
         float sill = transform.InverseTransformPoint(occupant.transform.position).y + 0.65f;
         if (local.y < sill || local.y > top - bodyCollider.size.y * 0.06f)
         {
@@ -1610,14 +1539,7 @@ public sealed class GymVisitorVehicle : MonoBehaviour
 
     public void MountRider(EnemyFighter fighter)
     {
-        if (!IsCloud || fighter == null) return;
-        // The remade cloud loads asynchronously: mount once its anchor exists.
-        if (riderAnchor == null)
-        {
-            pendingRider = fighter;
-            return;
-        }
-        pendingRider = null;
+        if (riderAnchor == null || fighter == null) return;
         mountedRider = fighter;
         mountedRider.BeginVisitorVehicleRide(riderAnchor);
     }
@@ -1625,7 +1547,6 @@ public sealed class GymVisitorVehicle : MonoBehaviour
     /// <summary>The rider jumped off on its own (attacked mid-ride).</summary>
     public void ForgetRider(EnemyFighter fighter)
     {
-        if (pendingRider == fighter) pendingRider = null;
         if (mountedRider == fighter)
         {
             mountedRider = null;
@@ -1634,7 +1555,6 @@ public sealed class GymVisitorVehicle : MonoBehaviour
 
     public void DismountRider(Vector3 groundPoint, Quaternion rotation)
     {
-        pendingRider = null;
         if (mountedRider == null) return;
         EnemyFighter rider = mountedRider;
         mountedRider = null;
@@ -2985,167 +2905,4 @@ public sealed class GymVisitorVehicle : MonoBehaviour
         string stem = resource.Substring(resource.LastIndexOf('/') + 1);
         return "Vehicles/Textures/" + stem;
     }
-    /// <summary>
-    /// Appearance menu: swaps this car's model in place. The old body, its
-    /// colliders, cabin, seat and lamp/spinner helpers go; the new asset loads
-    /// through the same path the spawn uses; the car keeps its transform.
-    /// </summary>
-    public bool RebuildVersionForAppearance()
-    {
-        string wanted = GymVisualStyle.RemakeVehicleAsset(identity);
-        if (wanted == remakeAsset) return true;
-        remakeAsset = wanted;
-        Vector3 position = transform.position;
-        Quaternion rotation = transform.rotation;
-        // Goku's rider stands on the anchor the cloud carries: take him off it
-        // for the rebuild and put him back on the new one.
-        EnemyFighter rider = IsCloud ? mountedRider : null;
-        if (rider != null) mountedRider = null;
-        ClearModelForVersion();
-        bool built = true;
-        runtimeVisualReady = false;
-        runtimeVisualLoadFailed = false;
-        if (IsBus)
-        {
-            // The bus keeps its own visitor length: the DEFAULT GLB is one unit
-            // long and scaled by it, the remade bus is fitted in metres.
-            GymRoadsideBusStop.SetDavieDynamicBusActive(true);
-            RuntimeGlbSceneLoader.Request(
-                BusAsset,
-                transform,
-                position,
-                rotation,
-                remakeAsset != null ? Vector3.one : Vector3.one * DavieBusTargetLength,
-                "Davie Bus Visitor Vehicle",
-                gameObject.layer,
-                settleOnSupport: true,
-                supportY: VisualSupportY,
-                onLoaded: FinalizeRuntimeBus);
-        }
-        else if (remakeAsset != null)
-        {
-            RuntimeGlbSceneLoader.Request(
-                remakeAsset,
-                transform,
-                position,
-                rotation,
-                Vector3.one,
-                identity + " Remake Visitor Vehicle",
-                gameObject.layer,
-                settleOnSupport: true,
-                supportY: VisualSupportY,
-                onLoaded: FinalizeRuntimeRemake);
-        }
-        else if (IsCloud)
-        {
-            // The cloud's DEFAULT body is a prefab facing backwards; it keeps
-            // CloudTargetLength and its own rider anchor, as at spawn.
-            GameObject cloudPrefab = Resources.Load<GameObject>(GetResource(identity));
-            if (cloudPrefab == null)
-            {
-                runtimeVisualLoadFailed = true;
-                built = false;
-            }
-            else
-            {
-                GameObject visual = Instantiate(cloudPrefab, transform);
-                visual.name = identity + " Vehicle Model";
-                visual.transform.localRotation =
-                    Quaternion.Euler(0f, 180f, 0f) * visual.transform.localRotation;
-                FitVisual(visual, CloudTargetLength);
-                ApplyOriginalMaterial(visual);
-                AddPhysicalBody(visual);
-                CreateRiderAnchor(visual);
-                runtimeVisualReady = true;
-            }
-        }
-        else
-        {
-            GameObject prefab = Resources.Load<GameObject>(GetResource(identity));
-            if (prefab == null)
-            {
-                runtimeVisualLoadFailed = true;
-                built = false;
-            }
-            else
-            {
-                GameObject visual = Instantiate(prefab, transform);
-                visual.name = identity + " Vehicle Model";
-                FitVisual(visual, GymOutdoorBuilder.ParkingVehicleTargetLength);
-                ApplyOriginalMaterial(visual);
-                AddPhysicalBody(visual);
-                AttachCabin(visual);
-                runtimeVisualReady = true;
-            }
-        }
-        if (rider != null) MountRider(rider);
-        Debug.Log($"GYMCHAOS_VEHICLE_VERSION_REBUILD identity={identity} " +
-            $"remake={remakeAsset != null} built={built}", this);
-        return built;
-    }
-
-    /// <summary>The model child the spawn built, or null while it loads.</summary>
-    public Transform VisualRootForVerification
-    {
-        get
-        {
-            for (int i = 0; i < transform.childCount; i++)
-            {
-                Transform child = transform.GetChild(i);
-                if (child.name.IndexOf("Vehicle Model", System.StringComparison.Ordinal) >= 0 ||
-                    child.name.IndexOf("Remake Vehicle", System.StringComparison.Ordinal) >= 0 ||
-                    child.name.IndexOf("Visitor Vehicle", System.StringComparison.Ordinal) >= 0)
-                {
-                    return child;
-                }
-            }
-            return null;
-        }
-    }
-
-    /// <summary>The body's longest horizontal side, in metres (bus and cloud keep their own).</summary>
-    public float BodyLengthForVerification
-    {
-        get
-        {
-            Renderer[] renderers = GetComponentsInChildren<Renderer>(true);
-            if (renderers.Length == 0) return 0f;
-            Bounds bounds = GymShared.CombinedBounds(renderers);
-            return Mathf.Max(bounds.size.x, bounds.size.z);
-        }
-    }
-
-    public bool RiderAnchorForVerification => riderAnchor != null;
-
-
-    // Everything the spawn added around the model, so a second load cannot
-    // double colliders, cabins, seats, lamps or wheel spinners.
-    private void ClearModelForVersion()
-    {
-        cabin = null;
-        driverSeat = null;
-        riderAnchor = null;
-        cloudTop = null;
-        for (int i = transform.childCount - 1; i >= 0; i--)
-        {
-            Transform child = transform.GetChild(i);
-            if (child.name.IndexOf("Goku Rider Anchor", System.StringComparison.Ordinal) >= 0 ||
-                child.name.IndexOf("Vehicle Model", System.StringComparison.Ordinal) >= 0 ||
-                child.name.IndexOf("Remake Vehicle", System.StringComparison.Ordinal) >= 0 ||
-                child.name.IndexOf("Visitor Vehicle", System.StringComparison.Ordinal) >= 0)
-            {
-                Destroy(child.gameObject);
-            }
-        }
-        // The collider and rigidbody stay: the next body reuses and resizes them.
-        GymVehicleCabin[] cabins = GetComponents<GymVehicleCabin>();
-        for (int i = 0; i < cabins.Length; i++) Destroy(cabins[i]);
-        GymVehicleDriverSeat[] seats = GetComponents<GymVehicleDriverSeat>();
-        for (int i = 0; i < seats.Length; i++) Destroy(seats[i]);
-        GymVehicleBodyRoll[] rolls = GetComponents<GymVehicleBodyRoll>();
-        for (int i = 0; i < rolls.Length; i++) Destroy(rolls[i]);
-        // Lamp and wheel helpers stay attached: they look the new renderers up
-        // themselves and destroying them here would race the deferred Destroy.
-    }
-
 }

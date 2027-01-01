@@ -122,24 +122,6 @@ public sealed partial class GymSessionMenu : MonoBehaviour
         Show(State.SessionChoice);
     }
 
-    /// <summary>Straight back into a character after the visual-style reload; no menu page shows.</summary>
-    public void LoadDirect(string slotId)
-    {
-        if (state != State.Closed) return;
-        if (!GymSessionService.BeginLoad(slotId, out string error))
-        {
-            ShowError(error, State.SessionChoice);
-            return;
-        }
-        // A save made in DEFAULT is only half dressed for POTATO: finish it first.
-        if (NeedsCreateScreen(GymSessionService.Active))
-        {
-            BeginCustomize(true);
-            return;
-        }
-        StartSession();
-    }
-
     /// <summary>A save needs the create screen when it has no name yet.</summary>
     public static bool NeedsCreateScreen(GymCharacterSave save) =>
         save != null && !save.IsCustomized;

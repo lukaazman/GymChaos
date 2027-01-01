@@ -110,28 +110,8 @@ public sealed class GymVehicleLights : MonoBehaviour
     private Transform lampRoot;
     private readonly List<GameObject> lampObjects = new List<GameObject>();
 
-    // Signal lamps of models with named lenses (the remade cars): brake and
-    // reverse follow the car's own motion, day and night; strobes flash while
-    // StrobeWhen holds.
-    private const float BrakeDeceleration = 1.5f;
-    private const float BrakeHoldSeconds = 0.6f;
-    private const float ReverseSpeed = 0.3f;
-    private const float StrobeHz = 2.5f;
-    private const int RemakeBeamBudget = 4;
-    private static readonly Color ReverseColor = new Color(1f, 0.97f, 0.9f);
-    private static readonly Color StrobeRedColor = new Color(1f, 0.08f, 0.06f);
-    private static readonly Color StrobeBlueColor = new Color(0.12f, 0.3f, 1f);
-    private readonly List<GameObject> brakeLamps = new List<GameObject>();
-    private readonly List<GameObject> reverseLamps = new List<GameObject>();
-    private readonly List<GameObject> strobeRedLamps = new List<GameObject>();
-    private readonly List<GameObject> strobeBlueLamps = new List<GameObject>();
+    private const int BeamBudget = 4;
     private readonly List<Light> beams = new List<Light>();
-    private Vector3 lastSignalPosition;
-    private bool signalPrimed;
-    private float signalSpeed;
-    private float signalWindow;
-    private const float SignalWindowSeconds = 0.1f;
-    private float brakeUntil;
     private static Texture2D beamCookie;
     private static float nextBeamRank;
     private static Vector3 beamEye;
@@ -151,24 +131,6 @@ public sealed class GymVehicleLights : MonoBehaviour
     public int LampPieceCount => lampObjects.Count;
     /// <summary>Lamps only while this is true (driving); null means always.</summary>
     public System.Func<bool> ActiveWhen { get; set; }
-    /// <summary>Strobe lenses flash while this is true (police call); null means never.</summary>
-    public System.Func<bool> StrobeWhen { get; set; }
-    public bool BrakeLit { get; private set; }
-    public bool ReverseLit { get; private set; }
-    public bool StrobeRedLit { get; private set; }
-    public bool StrobeBlueLit { get; private set; }
-    public int BrakeLampCount => brakeLamps.Count;
-    public int StrobeLampCount => strobeRedLamps.Count + strobeBlueLamps.Count;
-    /// <summary>Verification: road beams lit right now (the Remake style lights at most four cars).</summary>
-    public int BeamsOn
-    {
-        get
-        {
-            int on = 0;
-            for (int i = 0; i < beams.Count; i++) if (beams[i] != null && beams[i].enabled && beams[i].gameObject.activeInHierarchy) on++;
-            return on;
-        }
-    }
     public Texture BeamCookie => beams.Count > 0 && beams[0] != null ? beams[0].cookie : null;
     private bool InUse => ActiveWhen == null || ActiveWhen();
 
@@ -216,15 +178,6 @@ public sealed class GymVehicleLights : MonoBehaviour
         all.Remove(this);
     }
 
-    // After every mover's Update and coroutine: one consistent step per frame.
-    private void LateUpdate()
-    {
-        if (built && (brakeLamps.Count > 0 || reverseLamps.Count > 0 || strobeRedLamps.Count > 0))
-        {
-            UpdateSignals();
-        }
-    }
-
     private void Update()
     {
         if (Time.unscaledTime < nextCheck)
@@ -266,51 +219,7 @@ public sealed class GymVehicleLights : MonoBehaviour
         beamOrder.Clear();
     }
 
-    /// <summary>Brake and reverse from the car's own motion along its forward axis; strobes by phase.</summary>
-    private void UpdateSignals()
-    {
-        float dt = Time.deltaTime;
-        if (dt <= 1e-5f) return;
-        Vector3 position = transform.position;
-        // Everything here (speed, strobe phase) updates at 10 Hz: speed over a
-        // window, since a fixed-step mover alternates zero and large per-frame deltas.
-        signalWindow += dt;
-        if (signalWindow < SignalWindowSeconds) return;
-        dt = signalWindow;
-        signalWindow = 0f;
-        float step = Vector3.Dot(position - lastSignalPosition, transform.forward);
-        lastSignalPosition = position;
-        if (!signalPrimed || Mathf.Abs(step) > 4f)
-        {
-            signalPrimed = true;
-            signalSpeed = 0f;
-            step = 0f;
-        }
-        float previous = signalSpeed;
-        signalSpeed = Mathf.Lerp(signalSpeed, step / dt, 1f - Mathf.Exp(-8f * dt));
-        if (previous > 0.5f && (previous - signalSpeed) / dt > BrakeDeceleration)
-        {
-            brakeUntil = Time.time + BrakeHoldSeconds;
-        }
-        BrakeLit = SetGroup(brakeLamps, BrakeLit, Time.time < brakeUntil);
-        ReverseLit = SetGroup(reverseLamps, ReverseLit, signalSpeed < -ReverseSpeed);
-        bool strobe = StrobeWhen != null && StrobeWhen();
-        bool redPhase = Mathf.Repeat(Time.time * StrobeHz, 1f) < 0.5f;
-        StrobeRedLit = SetGroup(strobeRedLamps, StrobeRedLit, strobe && redPhase);
-        StrobeBlueLit = SetGroup(strobeBlueLamps, StrobeBlueLit, strobe && !redPhase);
-    }
-
-    private static bool SetGroup(List<GameObject> lamps, bool current, bool value)
-    {
-        if (current == value) return value;
-        for (int i = 0; i < lamps.Count; i++)
-        {
-            if (lamps[i] != null) lamps[i].SetActive(value);
-        }
-        return value;
-    }
-
-    /// <summary>Remake style: only the few lit, driving cars nearest the camera cast road beams.</summary>
+    /// <summary>Only the few lit, driving cars nearest the camera cast road beams.</summary>
     private static void RankBeams()
     {
         Camera eye = Camera.main;
@@ -322,7 +231,7 @@ public sealed class GymVehicleLights : MonoBehaviour
             if (all[i].beams.Count > 0) beamOrder.Add(all[i]);
         }
         beamOrder.Sort(ByEyeDistance);
-        int budget = RemakeBeamBudget;
+        int budget = BeamBudget;
         for (int i = 0; i < beamOrder.Count; i++)
         {
             GymVehicleLights lights = beamOrder[i];
@@ -507,16 +416,6 @@ public sealed class GymVehicleLights : MonoBehaviour
                 bool tail = namedMaterials ? IsTailName(materialName) : IsTailName(renderer.name);
                 if (!head && !tail)
                 {
-                    // Remade cars' signal lenses (Tools/vehicle_kit.py material names).
-                    if (materialName.StartsWith("Lamp_Reverse", System.StringComparison.Ordinal))
-                        reverseLamps.Add(LampOverlay("Vehicle Lamp Reverse", renderer.transform, Lens(renderer, mesh, i),
-                            GlowMaterial(null, ReverseColor, 1.4f)));
-                    else if (materialName.StartsWith("Lamp_StrobeRed", System.StringComparison.Ordinal))
-                        strobeRedLamps.Add(LampOverlay("Vehicle Lamp Strobe Red", renderer.transform, Lens(renderer, mesh, i),
-                            GlowMaterial(null, StrobeRedColor, 3f)));
-                    else if (materialName.StartsWith("Lamp_StrobeBlue", System.StringComparison.Ordinal))
-                        strobeBlueLamps.Add(LampOverlay("Vehicle Lamp Strobe Blue", renderer.transform, Lens(renderer, mesh, i),
-                            GlowMaterial(null, StrobeBlueColor, 3f)));
                     continue;
                 }
                 if (!head && !tail)

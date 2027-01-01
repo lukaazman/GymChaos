@@ -7,7 +7,7 @@ import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from export_authored_character_fbx import (
-    CHARACTERS, PROJECT_ROOT, assign_action_slot, build_clean_export_rig,
+    CHARACTERS, assign_action_slot, build_clean_export_rig,
     delete_imported_objects, find_armature, find_mesh, import_animation,
     keep_only_target_objects, retarget_deform_action,
 )
@@ -45,5 +45,3 @@ if __name__ == "__main__":
     default = CHARACTERS["goku"]
     source_path = default["clips"] / "charging.fbx"
     export_charge(default["blend"], default["output"].with_name("goku_charging.fbx"), source_path)
-    export_charge(PROJECT_ROOT / "Assets/BodyBuilders/remake/goku.blend",
-                  default["output"].parents[1] / "Remake/goku_charging.fbx", source_path)

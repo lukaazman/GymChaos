@@ -128,7 +128,7 @@ public static class GymChaosGokuFlightVerifier
 
     private static void VerifyChargeBindings()
     {
-        foreach (string variant in new[] { "Enemies", "Remake" })
+        foreach (string variant in new[] { "Enemies" })
         {
             string path = $"Characters/{variant}/goku_";
             AnimationClip clip = Resources.Load<AnimationClip>(path + "charging");

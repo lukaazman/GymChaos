@@ -1,12 +1,10 @@
 """Transparent PNG thumbnails for the in-game outfit screen.
 
-    blender -b --factory-startup -P Tools/render_outfit_thumbs.py -- [garments] [heads] [members] [vehicles] [name_filter=<substring>]
+    blender -b --factory-startup -P Tools/render_outfit_thumbs.py -- [garments] [heads] [name_filter=<substring>]
 
 No argument renders everything into GymChaos/Assets/Resources/UI/Outfit/ (Cycles CPU, no window):
   top_*/bottom_*  256x256 white garments (shells rebuilt from the mask like Tools/render_player_tops.py)
   head_*          256x256 hat GLBs
-  member_<key>_<og|slop>  256x320 head-to-waist portraits (rest pose, game textures)
-  vehicle_<key>_<og|slop> 384x256 3/4 front views
 """
 import bpy, bmesh, sys, math, tempfile
 from pathlib import Path
@@ -22,7 +20,7 @@ OUT = RES / 'UI/Outfit'
 OUT.mkdir(parents=True, exist_ok=True)
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 FILTER = next((a.split('=', 1)[1] for a in argv if a.startswith('name_filter=')), '')
-GROUPS = [a for a in argv if '=' not in a] or ['garments', 'heads', 'members', 'vehicles']
+GROUPS = [a for a in argv if '=' not in a] or ['garments', 'heads']
 SAMPLES = 64
 
 
@@ -319,124 +317,5 @@ def render_heads():
         shoot(sc, objs, OUT / f'{name}.png', 256, 256, -35, 22)
 
 
-# ---------------------------------------------------------------- members
-# key: (og fbx + texture, slop file stem)
-MEMBERS = {k: (f'Characters/Enemies/{k}_authored', f'Characters/Textures/{"jay" if k == "jaycutler" else k}', k)
-           for k in ('arnold', 'cbum', 'zyzz', 'ronnie', 'jaycutler', 'goku', 'davie', 'policeman', 'mark')}
-MEMBERS['manwithsuit1'] = ('Characters/Reception/manwithsuit1_mixamo_rigged', 'Characters/Textures/manwithsuit1', 'manwithsuit1')
-MEMBERS['hank'] = ('Characters/Homeless/homeless_guy_authored', 'Characters/Textures/homeless_guy', 'homeless_guy')
-MEMBERS['larry'] = ('Characters/Fixer/jolly_dog_authored', 'Characters/Textures/jolly_dog', 'jolly_dog')
-MEMBER_FACING = {}  # per-key azimuth override if a model faces another way
-MEMBER_CROP = {'larry': (.62, .40)}
-REST_POSE = {'manwithsuit1_og', 'larry_og', 'larry_slop'}  # authored pose kept (held item / lollipop)  # (height fraction from the top, half width / H) for big-headed models
-
-
-def arms_down(objs_all, outward=9.0):
-    """Idle pose: rotate each upper arm (world space) to hang along the torso, `outward` deg off vertical."""
-    for arm in (o for o in objs_all if o.type == 'ARMATURE'):
-        arm.data.pose_position = 'POSE'
-        M = arm.matrix_world
-        A = M.to_3x3().normalized()
-        for pb in arm.pose.bones:  # importers leave the file's pose on the bones: start from the bind pose
-            pb.rotation_mode = 'QUATERNION'
-            pb.location, pb.rotation_quaternion, pb.scale = (0, 0, 0), (1, 0, 0, 0), (1, 1, 1)
-        bpy.context.view_layer.update()
-        names = ('DEF-upper_arm.L', 'DEF-upper_arm.R', 'mixamorig:LeftArm', 'mixamorig:RightArm',
-                 'DEF-forearm.L', 'DEF-forearm.R', 'mixamorig:LeftForeArm', 'mixamorig:RightForeArm')
-        for n in names:  # parents before children
-            pb = arm.pose.bones.get(n)
-            if pb is None:
-                continue
-            head, tail = M @ pb.head, M @ pb.tail
-            side = 1 if (M @ pb.bone.head_local).x >= 0 else -1
-            t = Vector((side * math.sin(math.radians(outward)), 0, -math.cos(math.radians(outward))))
-            delta = A.inverted() @ (tail - head).rotation_difference(t).to_matrix() @ A  # armature space
-            rp = pb.matrix.to_3x3().normalized()
-            rbc = pb.rotation_quaternion.to_matrix()
-            p = rp @ rbc.inverted()
-            pb.rotation_quaternion = (p.inverted() @ delta @ p @ rbc).to_quaternion()
-            bpy.context.view_layer.update()
-        bpy.context.view_layer.update()
-
-
-def render_members():
-    for key, (og_model, og_tex, stem) in MEMBERS.items():
-        for ver, model, tex in (('og', og_model, og_tex),
-                                ('slop', f'Characters/Remake/{stem}_authored', f'Characters/Remake/Textures/{stem}')):
-            name = f'member_{key}_{ver}'
-            if not wanted(name):
-                continue
-            sc = reset()
-            objs = import_file(RES / f'{model}.fbx')
-            for o in list(objs):  # the glow shell is a spell effect, not part of the look
-                if o.name.startswith('lollipop_glow'):
-                    o.hide_render = True
-                    objs.remove(o)
-            if f'{key}_{ver}' not in REST_POSE:
-                arms_down(list(sc.objects))
-            mat = pbr('skin', RES / f'{tex}.png', rough=0.7,
-                      vcol='Color' if (key == 'larry' and ver == 'og') else None)
-            for o in objs:
-                o.data.materials.clear()
-                o.data.materials.append(mat)
-            pts = evaluated_points(objs)
-            ztop = pts[:, 2].max(); H = ztop - pts[:, 2].min()
-            frac, half = MEMBER_CROP.get(f'{key}_{ver}', MEMBER_CROP.get(key, (.40, .30)))
-            shoot(sc, objs, OUT / f'{name}.png', 256, 320, MEMBER_FACING.get(key, 0), 3, 0.06, pts=pts,
-                  region=lambda p: (p[:, 2] > ztop - frac * H) & (abs(p[:, 0]) < half * H))
-
-
-# ---------------------------------------------------------------- vehicles
-# key: (og asset, og body texture for FBX vehicles or None)
-VEHICLES = {
-    'bus': ('BodyBuilders/vehicles/Davie_Bus_lod.glb', None),
-    'police': ('BodyBuilders/vehicles/Policecar_lod.glb', None),
-    'arnold': ('BodyBuilders/vehicles/Arnold_Hummer_lod.glb', None),
-    'cbum': ('Vehicles/cbum_vehicle.fbx', 'Vehicles/Textures/cbum_vehicle.png'),
-    'jaycutler': ('Vehicles/jaycutler_vehicle.fbx', 'Vehicles/Textures/jaycutler_vehicle.png'),
-    'zyzz': ('Vehicles/zyzz_vehicle.fbx', 'Vehicles/Textures/zyzz_vehicle.png'),
-    'cloud': ('Vehicles/goku_vehicle.fbx', 'Vehicles/Textures/goku_vehicle.png'),
-}
-VEHICLE_FRONT = {('arnold', 'og'): 180}  # (key, ver) -> rotation when the model's front is not toward -Y; every shot ends up front lower-left
-
-
-DROP = ('Cabin__', 'Driver_Seat__', 'Steering_Wheel', 'Marker__', 'Door_Driver__Card', 'Door_Driver__Trim')
-
-
-def front_angle(pts):
-    """Cloud: the thick puff is the front, the thin trail the back. Returns psi (deg) with front = (sin psi, -cos psi)."""
-    ax = 0 if np.ptp(pts[:, 0]) > np.ptp(pts[:, 1]) else 1
-    lo, hi = pts[:, ax].min(), pts[:, ax].max()
-    cut = (hi - lo) * .25
-    thick = lambda m: np.ptp(pts[m][:, 2]) + np.ptp(pts[m][:, 1 - ax])
-    front_hi = thick(pts[:, ax] > hi - cut) > thick(pts[:, ax] < lo + cut)
-    f = np.zeros(2); f[ax] = 1 if front_hi else -1
-    return math.degrees(math.atan2(f[0], -f[1]))
-
-
-def render_vehicles():
-    for key, (og, og_tex) in VEHICLES.items():
-        for ver in ('og', 'slop'):
-            name = f'vehicle_{key}_{ver}'
-            if not wanted(name):
-                continue
-            sc = reset()
-            path = (STREAM if og.startswith('BodyBuilders') else RES) / og if ver == 'og' \
-                else STREAM / f'BodyBuilders/vehicles/remake/{key}.glb'
-            objs = import_file(path)
-            for o in list(objs):  # only body, wheels and glass: no interior, door-card or helper meshes
-                if o.name.startswith(DROP) and not o.name.startswith('Cabin__Glass'):
-                    o.hide_render = True
-                    objs.remove(o)
-            if ver == 'og' and og_tex:  # game binds the body texture on the untextured-by-name materials
-                for o in objs:
-                    for i, m in enumerate(o.data.materials):
-                        if m and m.name.startswith('Material'):
-                            o.data.materials[i] = pbr('body', RES / og_tex, rough=0.45)
-            psi = front_angle(evaluated_points(objs)) if key == 'cloud' else VEHICLE_FRONT.get((key, ver), 0)
-            shoot(sc, objs, OUT / f'{name}.png', 384, 256, 35 + psi, 14, 0.08)
-
-
 for g in GROUPS:
-    {'garments': render_garments, 'heads': render_heads,
-     'members': render_members, 'vehicles': render_vehicles}[g]()
+    {'garments': render_garments, 'heads': render_heads}[g]()

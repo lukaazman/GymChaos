@@ -67,7 +67,7 @@ public static class GymChaosEyeBarVerifier
                 string who = bar.name.Replace(" Black Eye Bar", string.Empty);
                 Debug.Log($"GYMCHAOS_EYEBAR_PIERCE identity={who} frontPiercing={pierce} sidePiercing={sidePierce} bandVertices={band}");
                 if (who == "Davie") daviePierce = pierce;
-                if (who == "Goku" && !GymVersionedLooks.IsSlop(BodybuilderIdentity.Goku))
+                if (who == "Goku")
                 {
                     float width = bar.ConfiguredSize.x;
                     if (width < 0.30f || width > 0.35f)
@@ -176,7 +176,7 @@ public static class GymChaosEyeBarVerifier
             Directory.CreateDirectory(directory);
             string view = who + (rise > 0.1f ? "_above" : string.Empty);
             SaveCapture(camera, Path.Combine(directory, view + ".png"));
-            if (who == "Goku" && !GymVersionedLooks.IsSlop(BodybuilderIdentity.Goku))
+            if (who == "Goku")
             {
                 MeshRenderer renderer = bar.GetComponent<MeshRenderer>();
                 bool wasEnabled = renderer.enabled;

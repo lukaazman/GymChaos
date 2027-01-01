@@ -10,11 +10,15 @@ using UnityEngine;
 /// <summary>
 /// Content taken out of the game must not come back: no type, member, asset,
 /// tool or runtime string of a removed topic. Edit mode, no scene.
-/// Logs GYMCHAOS_REMOVED_RACE_OK.
+/// Logs GYMCHAOS_REMOVED_<TOPIC>_OK for every topic.
 /// </summary>
 public static class GymChaosRemovedContentVerifier
 {
-    private static readonly Regex RaceWord = new Regex("^(race|races|raced|racer|racers|racing|buggy|kart|karts)$");
+    private static readonly (string Topic, Regex Banned)[] Topics =
+    {
+        ("RACE", new Regex("^(race|races|raced|racer|racers|racing|buggy|kart|karts)$")),
+        ("POTATO", new Regex("^(potato|potatoes|slop|remake|remakes|remade)$"))
+    };
     // camelCase, snake_case and plain words; "brace", "trace" and "terrace" stay whole.
     private static readonly Regex Word = new Regex("[A-Z]+(?![a-z])|[A-Z]?[a-z]+");
     private static readonly Regex Literal = new Regex(@"""(?:[^""\\\r\n]|\\.)*""");
@@ -44,13 +48,18 @@ public static class GymChaosRemovedContentVerifier
                 foreach (Match literal in Literal.Matches(File.ReadAllText(file)))
                     Check(hits, "string in " + Path.GetFileName(file) + " ", literal.Value);
 
-            foreach (string hit in hits.Take(60)) Debug.LogError("GYMCHAOS_REMOVED_RACE_HIT " + hit);
-            if (hits.Count > 0) throw new InvalidOperationException(hits.Count + " race leftovers");
-            Debug.Log("GYMCHAOS_REMOVED_RACE_OK");
+            foreach ((string topic, Regex _) in Topics)
+            {
+                string[] found = hits.Where(h => h.StartsWith(topic + " ")).ToArray();
+                if (found.Length == 0) { Debug.Log("GYMCHAOS_REMOVED_" + topic + "_OK"); continue; }
+                foreach (string hit in found.Take(40)) Debug.LogError("GYMCHAOS_REMOVED_" + topic + "_HIT " + hit);
+                Debug.LogError("GYMCHAOS_REMOVED_" + topic + "_FAIL " + found.Length + " leftovers");
+            }
+            if (hits.Count > 0) throw new InvalidOperationException(hits.Count + " leftovers");
         }
         catch (Exception exception)
         {
-            Debug.LogError("GYMCHAOS_REMOVED_RACE_FAIL " + exception.Message);
+            Debug.LogError("GYMCHAOS_REMOVED_CONTENT_FAIL " + exception.Message);
             GymChaosVerifierExit.Quit(1);
             return;
         }
@@ -60,7 +69,8 @@ public static class GymChaosRemovedContentVerifier
     private static void Check(List<string> hits, string where, string text)
     {
         foreach (Match word in Word.Matches(text))
-            if (RaceWord.IsMatch(word.Value.ToLowerInvariant())) { hits.Add(where + text); return; }
+            foreach ((string topic, Regex banned) in Topics)
+                if (banned.IsMatch(word.Value.ToLowerInvariant())) { hits.Add(topic + " " + where + text); return; }
     }
 }
 #endif

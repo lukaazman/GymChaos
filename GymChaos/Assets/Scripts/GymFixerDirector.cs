@@ -515,8 +515,6 @@ public sealed class GymFixerDirector : MonoBehaviour
             return SummonResult.Unavailable;
         }
         bool summoned = StartVisit("Reception called " + GymFixerAgent.DisplayName + ". He is on his way", true);
-        // Only a successful reception call unlocks Larry's POTATO version.
-        if (summoned) GymVersionedLooks.UnlockMember("larry");
         return summoned ? SummonResult.Summoned : SummonResult.Unavailable;
     }
 
