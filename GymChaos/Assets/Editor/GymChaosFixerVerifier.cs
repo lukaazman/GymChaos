@@ -58,7 +58,7 @@ public static class GymChaosFixerVerifier
     {
         if (change == PlayModeStateChange.EnteredPlayMode)
         {
-            started = EditorApplication.timeSinceStartup;
+            started = Time.timeAsDouble;
             waitUntil = 0d;
             savedMaximumDeltaTime = Time.maximumDeltaTime;
             Time.maximumDeltaTime = 1f / 30f;
@@ -79,9 +79,10 @@ public static class GymChaosFixerVerifier
         AudioListener.pause = true;
         try
         {
-            if (EditorApplication.timeSinceStartup - started > 480d)
+            // Every wait and limit here runs on game time: slow frames slow the game, not the wall clock.
+            if (Time.timeAsDouble - started > 480d)
                 throw new InvalidOperationException("Fixer verification timed out.");
-            if (EditorApplication.timeSinceStartup < waitUntil) return;
+            if (Time.timeAsDouble < waitUntil) return;
             if (!script.MoveNext())
             {
                 script = null;
@@ -90,7 +91,7 @@ public static class GymChaosFixerVerifier
                 return;
             }
             if (script.Current is float seconds)
-                waitUntil = EditorApplication.timeSinceStartup + seconds;
+                waitUntil = Time.timeAsDouble + seconds;
         }
         catch (Exception exception)
         {
@@ -108,10 +109,10 @@ public static class GymChaosFixerVerifier
 
     private static IEnumerable Until(Func<bool> condition, double timeoutSeconds, string what)
     {
-        double deadline = EditorApplication.timeSinceStartup + timeoutSeconds;
+        double deadline = Time.timeAsDouble + timeoutSeconds;
         while (!condition())
         {
-            if (EditorApplication.timeSinceStartup > deadline)
+            if (Time.timeAsDouble > deadline)
                 throw new InvalidOperationException("Timed out waiting for " + what);
             yield return null;
         }
@@ -196,6 +197,7 @@ public static class GymChaosFixerVerifier
         int issueCount = fixers.CurrentIssues.Count;
         Require(issueCount >= StagedIssues,
             $"Expected mirror, prop and three corpses as issues, got {issueCount}: {DescribeIssues(fixers)}");
+        Require(ListsItem(fixers, movedItem), $"The moved prop {movedItem.name} is not listed: {DescribeIssues(fixers)}");
         Debug.Log($"GYMCHAOS_FIXER_VERIFY_ISSUES count={issueCount} {DescribeIssues(fixers)}");
 
         // --- not before five days -------------------------------------
@@ -474,6 +476,13 @@ public static class GymChaosFixerVerifier
             }
         }
         return best;
+    }
+
+    private static bool ListsItem(GymFixerDirector fixers, PickupItem item)
+    {
+        foreach (FixerIssue issue in fixers.CurrentIssues)
+            if (issue.Item == item) return true;
+        return false;
     }
 
     private static string DescribeIssues(GymFixerDirector fixers)
