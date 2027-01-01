@@ -621,7 +621,7 @@ public sealed class GymDialogueDirector : MonoBehaviour
                     "Show me one clean technique.",
                     "Good choice. Clean first, power second. If the stance breaks, reset and try again.",
                     3,
-                    "Race me to the next set.",
+                    "Beat me to the next set.",
                     "All right! No flying this time, promise. Winner picks lunch!",
                     1,
                     "I need a quiet session.",

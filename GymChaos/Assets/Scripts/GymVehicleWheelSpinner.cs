@@ -62,7 +62,6 @@ public sealed class GymVehicleWheelSpinner : MonoBehaviour
         ApplySteer();
     }
 
-    public Transform GetSteerPivot(int index) => wheels[index].SteerPivot;
 
     public static GymVehicleWheelSpinner Attach(GameObject root, Func<bool> isDriving)
     {

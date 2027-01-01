@@ -6,7 +6,7 @@ using UnityEngine;
 /// Which asset a character or a vehicle wears: the DEFAULT original or its POTATO
 /// remake. Chosen per character and per vehicle in the appearance menu, kept
 /// in the character save, and unlocked by playing: talking to somebody opens
-/// their POTATO body, winning races opens POTATO vehicles one at a time. A guest
+/// their POTATO body; POTATO vehicles stay locked unless a save already opened them. A guest
 /// in an online room uses the host's table instead of its own.
 /// </summary>
 public static class GymVersionedLooks
@@ -41,15 +41,6 @@ public static class GymVersionedLooks
 
     private static string Parody(BodybuilderIdentity identity) => GymVisualStyle.ParodyName(identity).ToUpperInvariant();
 
-    private static readonly string[] VehicleRequirements =
-    {
-        "WIN EASY + NORMAL", "WIN MEDIUM + NORMAL", "WIN HARD + NORMAL",
-        "WIN EASY + CHAOS", "WIN MEDIUM + CHAOS", "WIN HARD + CHAOS", "SET A NEW LAP RECORD"
-    };
-
-    // vehicle key per (difficulty, chaos) winning combination, matching the table above
-    private static readonly string[] LadderVehicles = { "bus", "police", "arnold", "cbum", "jaycutler", "zyzz" };
-
     // A guest renders what the host picked; its own save keeps its choices for solo.
     private static string[] hostMembers;
     private static string[] hostVehicles;
@@ -66,7 +57,7 @@ public static class GymVersionedLooks
     public static int VehicleCount => VehicleKeys.Length;
     public static string MemberLabel(int index) => MemberLabels[index];
     public static string VehicleLabel(int index) => VehicleLabels[index];
-    public static string VehicleRequirement(int index) => VehicleRequirements[index];
+    public static string VehicleRequirement(int index) => "LOCKED";
     public static string MemberKeyAt(int index) => MemberKeys[index];
     public static string VehicleKeyAt(int index) => VehicleKeys[index];
 
@@ -167,22 +158,6 @@ public static class GymVersionedLooks
         if (key == "fixer" || key == "jollydog") key = "larry";
         if (key == "policeman" || key == "larry" || Array.IndexOf(MemberKeys, key) < 0) return;
         UnlockMember(key);
-    }
-
-    /// <summary>
-    /// A race ended: a win opens the vehicle for its difficulty and mode, and a
-    /// new personal best lap opens the cloud car. One vehicle per condition.
-    /// </summary>
-    public static void AwardRace(int difficulty, bool chaos, bool won, bool newBestLap)
-    {
-        GymCharacterSave save = Save;
-        if (save == null) return;
-        if (won)
-        {
-            int index = Mathf.Clamp(difficulty, 0, 2) + (chaos ? 3 : 0);
-            UnlockVehicle(LadderVehicles[index]);
-        }
-        if (newBestLap) UnlockVehicle("cloud");
     }
 
     public static bool UnlockVehicle(string key)

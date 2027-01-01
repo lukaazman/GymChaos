@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 
-/// <summary>Compact guidance shared by the tutorial and race coach.</summary>
+/// <summary>Compact guidance of the tutorial.</summary>
 public sealed class GymTutorialCard : MonoBehaviour
 {
     public const float Width = 500f;
@@ -20,9 +20,6 @@ public sealed class GymTutorialCard : MonoBehaviour
 
     public RectTransform Rect => rect;
     public bool IsShown => gameObject.activeSelf;
-    public string TitleText => title != null ? title.text : string.Empty;
-    public string LineText => line != null ? line.text : string.Empty;
-    public string KeyText => keyText != null ? keyText.text : string.Empty;
 
     public static GymTutorialCard Create(Transform parent, string name)
     {

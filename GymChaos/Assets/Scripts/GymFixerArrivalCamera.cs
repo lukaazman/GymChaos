@@ -2,8 +2,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Short arrival shot for Lollipop Larry, like the race intro: the player
-/// camera cuts over for the lower half of his fall, the landing (with the
+/// Short arrival shot for Lollipop Larry: the player camera cuts over for the lower half of his fall, the landing (with the
 /// "LOLLIPOP LARRY HAS ARRIVED" title) and hands back as he starts running.
 /// The player is cinematic-locked meanwhile. His departure has no shot.
 /// </summary>
@@ -34,12 +33,12 @@ public sealed class GymFixerArrivalCamera : MonoBehaviour
     public bool IsActive => focusing || returning;
     public bool IsTitleVisible => titleCanvas != null && titleCanvas.activeSelf;
 
-    /// <summary>Starts the shot unless the player is busy (talking, driving, racing, dead).</summary>
+    /// <summary>Starts the shot unless the player is busy (talking, exercising, dead).</summary>
     public bool Begin(Transform fixer, Vector3 landingPoint)
     {
         player = FindAnyObjectByType<PlayerMovement>();
         if (IsActive || player == null || player.playerCamera == null || player.IsDead ||
-            player.IsCinematicLocked || player.IsExercising || GymRaceDirector.IsRaceActive)
+            player.IsCinematicLocked || player.IsExercising)
         {
             return false;
         }

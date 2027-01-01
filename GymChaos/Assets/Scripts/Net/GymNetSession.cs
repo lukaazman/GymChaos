@@ -72,11 +72,6 @@ public sealed class GymNetSession : MonoBehaviour
     public bool ActorsSuppressed => actorsSuppressed;
     public bool TryGetAvatar(int id, out GymRemoteAvatar avatar) => avatars.TryGetValue(id, out avatar);
 
-    /// <summary>A peer's chosen name once its look arrived, else "PLAYER n".</summary>
-    public static string NameOf(int id) =>
-        Instance != null && Instance.TryGetAvatar(id, out GymRemoteAvatar avatar) && avatar != null
-            ? avatar.NameShown : "PLAYER " + (id + 1);
-
     // The room chosen in the session menu; command line and page query still apply when this is unset.
     private static string pendingMode, pendingUrl, pendingCode;
     private Text roomLabel;
@@ -183,7 +178,6 @@ public sealed class GymNetSession : MonoBehaviour
             if (Application.isPlaying)
             {
                 DontDestroyOnLoad(Instance.gameObject);
-                Instance.gameObject.AddComponent<GymNetRaceUi>();
             }
         }
         Instance.Reset();
@@ -314,7 +308,6 @@ public sealed class GymNetSession : MonoBehaviour
         Client.PeerLeft += OnPeerLeft;
         Client.MessageReceived += OnMessage;
         ClearAvatars();
-        GymNetRace.Reset();
         Join.Reset();
         Puppets.Clear();
         RestoreLocalActors();
@@ -368,7 +361,6 @@ public sealed class GymNetSession : MonoBehaviour
         Debug.Log($"GYMCHAOS_NET_PEER left id={id}");
         GymNetPvp.Forget(id);
         GymNetInteractions.Forget(id);
-        GymNetRace.PeerLeft(id, Client.IsHost);
         if (!avatars.TryGetValue(id, out GymRemoteAvatar avatar)) return;
         if (avatar != null) Discard(avatar.gameObject);
         avatars.Remove(id);
@@ -388,7 +380,6 @@ public sealed class GymNetSession : MonoBehaviour
         if (Join.Handle(from, body)) return;
         if (GymNetInteractions.Handle(this, from, body, Time.unscaledTime)) return;
         if (GymNetPvp.Handle(this, from, body, Time.unscaledTime)) return;
-        if (GymNetRace.Handle(this, from, body, Time.unscaledTime)) return;
         if (!string.IsNullOrEmpty(body) && body[0] == GymNetWorld.SnapshotTag)
         {
             // Only the newest one matters: after a stall the older ones are applied for nothing.

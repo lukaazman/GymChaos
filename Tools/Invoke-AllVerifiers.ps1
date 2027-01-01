@@ -21,7 +21,7 @@ $check = Join-Path $PSScriptRoot 'Invoke-UnityCheck.ps1'
 $editor = Join-Path $root 'GymChaos\Assets\Editor'
 $tools = @('GymChaosFaceCensorCapture', 'GymChaosLayoutDump', 'GymChaosLocalWebGLBuild', 'GymChaosPoliceGunPoseCapture',
     'GymChaosRenderAudit', 'GymChaosShowcaseShots', 'GymChaosStartMenuCapture', 'GymChaosVisitorRouteProbe',
-    'GymChaosRaceCaptureVerifier', 'PlayerPresentationCheck', 'GymChaosVerifierHooks')
+    'PlayerPresentationCheck', 'GymChaosVerifierHooks')
 if ($Verifiers.Count -eq 0)
 {
     $Verifiers = Get-ChildItem $editor -Filter 'Gym*.cs' |

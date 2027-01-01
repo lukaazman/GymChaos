@@ -23,9 +23,7 @@ public sealed class MixamoScanRetargetAnimator : MonoBehaviour
     {
         None,
         Driving,
-        Exit,
-        // Davie on the Chaos race bus roof: sitting_idle loops.
-        SittingIdle
+        Exit
     }
 
     public enum MotionState
@@ -66,11 +64,6 @@ public sealed class MixamoScanRetargetAnimator : MonoBehaviour
     private AnimationClip authoredCarExitClip;
     // Goku on his cloud: held nimbus_stance pose, soles planted on the cloud.
     private AnimationClip nimbusStanceClip;
-    private AnimationClip sittingIdleClip;
-    public bool HasSittingIdleClip => sittingIdleClip != null;
-    public float SittingIdleClipLength => sittingIdleClip != null ? sittingIdleClip.length : 0f;
-    /// <summary>Seconds the looping car or seat pose has played (driving, sitting idle).</summary>
-    public float VehicleLoopTimeForVerification => vehicleDriveTime;
     private Func<Vector3, float> nimbusSurface;
     public bool HasNimbusStanceClip => nimbusStanceClip != null;
     public bool IsNimbusStanceActive => nimbusSurface != null && nimbusStanceClip != null;
@@ -270,7 +263,6 @@ public sealed class MixamoScanRetargetAnimator : MonoBehaviour
         authoredCarDrivingClip = LoadAuthoredClip(resourcePath, "vehicle_driving");
         authoredCarExitClip = LoadAuthoredClip(resourcePath, "vehicle_exit");
         nimbusStanceClip = LoadAuthoredClip(resourcePath, "nimbus_stance");
-        sittingIdleClip = LoadAuthoredClip(resourcePath, "sitting_idle");
         vehiclePose = VehiclePose.None;
         authoredGunDrawingClip = policeSet
             ? LoadAuthoredClip(resourcePath, "gun_drawing") : null;
@@ -635,7 +627,6 @@ public sealed class MixamoScanRetargetAnimator : MonoBehaviour
         {
             case VehiclePose.Driving: return HasVehicleClips ? authoredCarDrivingClip : null;
             case VehiclePose.Exit: return HasVehicleClips ? authoredCarExitClip : null;
-            case VehiclePose.SittingIdle: return sittingIdleClip;
             default: return null;
         }
     }
@@ -1425,7 +1416,7 @@ public sealed class MixamoScanRetargetAnimator : MonoBehaviour
             lastMotionState = MotionState.Idle;
             bool driving = vehiclePose != VehiclePose.Exit;
             AnimationClip vehicleClip = VehiclePoseClip(vehiclePose);
-            string branch = vehiclePose == VehiclePose.SittingIdle ? "sitting-idle" : driving ? "car-driving" : "car-exit";
+            string branch = driving ? "car-driving" : "car-exit";
             PreparePoseTransition(vehicleClip, branch);
             EmitAnimationMarker(MotionState.Idle, vehicleClip, branch);
             if (driving)

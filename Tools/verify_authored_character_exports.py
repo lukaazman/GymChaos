@@ -40,7 +40,7 @@ EXPORTS = {
         PROJECT / "GymChaos/Assets/Resources/Characters/Enemies/goku_authored.fbx",
         MEMBER_CLIPS + ("nimbus_stance",),
     ),
-    # Davie also sits on the Chaos race bus roof.
+    # Davie's extra seated clip.
     "davie_authored": (
         PROJECT / "GymChaos/Assets/Resources/Characters/Enemies/davie_authored.fbx",
         MEMBER_CLIPS + ("sitting_idle",),

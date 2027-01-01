@@ -12,9 +12,7 @@ public enum GymTutorialSignal
     FirstSet,
     Collected,
     JournalSeen,
-    MetBodybuilder,
-    ReachedRaceSign,
-    RaceFinished
+    MetBodybuilder
 }
 
 /// <summary>Where the marker and the chevrons point on the current step.</summary>
@@ -25,8 +23,7 @@ public enum GymTutorialTarget
     Locker,
     Station,
     Counter,
-    Bodybuilder,
-    RaceSign
+    Bodybuilder
 }
 
 /// <summary>One line of the tutorial: what to do, which key, and what proves it.</summary>
@@ -42,17 +39,14 @@ public sealed class GymTutorialStep
 
 /// <summary>
 /// The first-save tutorial: a short chain that shows the gym, the locker, one
-/// set, the protein counter, the daily goals, a member, the race sign and then
-/// the easy race. Every step has one line, one key and one target, so the HUD
+/// set, the protein counter, the daily goals and a member. Every step has one line, one key and one target, so the HUD
 /// and the world marker never have to guess.
 /// </summary>
 public static class GymTutorialSteps
 {
-    public const int Count = 11;
+    public const int Count = 9;
     /// <summary>Step number a finished tutorial sits on; anything above is neutral.</summary>
     public const int Done = Count + 1;
-    /// <summary>The easy race is the last active step.</summary>
-    public const int RaceStep = 11;
 
     public static readonly GymTutorialStep[] All =
     {
@@ -136,24 +130,6 @@ public static class GymTutorialSteps
             Target = GymTutorialTarget.Bodybuilder,
             Signal = GymTutorialSignal.MetBodybuilder,
             Reward = 20
-        },
-        new GymTutorialStep
-        {
-            Title = "RACE SIGN",
-            Line = "Outside, walk to the race sign by the road.",
-            Key = "WASD",
-            Target = GymTutorialTarget.RaceSign,
-            Signal = GymTutorialSignal.ReachedRaceSign,
-            Reward = 20
-        },
-        new GymTutorialStep
-        {
-            Title = "EASY RACE",
-            Line = "At the race sign, press F to start your first race.",
-            Key = "F",
-            Target = GymTutorialTarget.RaceSign,
-            Signal = GymTutorialSignal.RaceFinished,
-            Reward = 40
         }
     };
 

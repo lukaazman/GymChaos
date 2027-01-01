@@ -82,7 +82,7 @@ PLAYER_CLIPS = (
     "punch_right",
     "throw_frisbee",
     "throw_object_hard",
-) + VEHICLE_CLIPS  # The race buggy seats the player like a visitor driver.
+) + VEHICLE_CLIPS  # Player car-seat clips are unused; drop them at the next re-export.
 
 PLAYER_ONLY_CLIPS = {
     "crouched_walking",
@@ -146,7 +146,7 @@ CHARACTERS = {
         "clips": PROJECT_ROOT / "Assets/BodyBuilders/enemies/anims",
         "output": PROJECT_ROOT / "GymChaos/Assets/Resources/Characters/Enemies/davie_authored.fbx",
         "texture_output": PROJECT_ROOT / "GymChaos/Assets/Resources/Characters/Textures/davie.png",
-        # sitting_idle: Davie rides the Chaos race bus sitting on its roof.
+        # sitting_idle: Davie's extra seated clip.
         "clip_names": MEMBER_CLIPS + ("sitting_idle",),
     },
     "zyzz": {

@@ -84,7 +84,7 @@ public static class GymNetWorld
         for (int i = 0; i < fighters.Count; i++)
         {
             EnemyFighter fighter = fighters[i];
-            if (fighter == null || !fighter.isActiveAndEnabled || GymRaceDirector.IsRaceDriver(fighter)) continue;
+            if (fighter == null || !fighter.isActiveAndEnabled) continue;
             // A dead fighter stays in the list as a body lying on the floor, so guests see it too.
             Add(builder, fighter, fighter.IsDead ? Kind.Corpse : fighter.IsPolice ? Kind.Police : Kind.Fighter, (int)fighter.Identity, ref count);
         }

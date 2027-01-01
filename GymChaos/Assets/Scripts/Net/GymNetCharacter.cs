@@ -135,8 +135,6 @@ public static class GymNetCharacter
         progression.cardioChallengeProgress = Finite(progression.cardioChallengeProgress);
         progression.loyaltyStampDay = Mathf.Clamp(progression.loyaltyStampDay, 0, 1000000);
         progression.loyaltyVisitDay = Mathf.Clamp(progression.loyaltyVisitDay, 0, 1000000);
-        progression.raceStarts = Mathf.Min(progression.raceStarts, 1000000);
-        progression.raceWins = Mathf.Min(progression.raceWins, 1000000);
         for (int i = 0; i < progression.dailyProgress.Length; i++)
             progression.dailyProgress[i] = Mathf.Clamp(progression.dailyProgress[i], 0, 1000000);
 

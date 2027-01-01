@@ -1,7 +1,7 @@
 {
   "max": 6,
   "stepMinutes": { "default": 45, "ParkedArrival": 70 },
-  "extra": ["ParkedArrival", "RaceTrack", "RaceFlow", "RacePickup", "RaceDifficulty"],
+  "extra": ["ParkedArrival"],
   "priority": ["Visitor", "VehicleDeparture", "DoorwayPriority", "VehicleTraffic", "Police", "PlayMode"],
   "rules": [
     { "paths": ["GymChaos/Assets/Scripts/GymVisitorAgent*.cs", "GymChaos/Assets/Scripts/EnemyFighter.Visitor.cs", "GymChaos/Assets/Scripts/GymVisitorDirector.cs"],
@@ -13,8 +13,6 @@
     { "paths": ["GymChaos/Assets/Scripts/GymRoadBarrier.cs", "GymChaos/Assets/Scripts/GymVisitorVehicle.cs",
         "GymChaos/Assets/Scripts/GymPoliceDirector.cs"],
       "verifiers": ["RoadBarrier"] },
-    { "paths": ["GymChaos/Assets/Scripts/Race/*"],
-      "verifiers": ["RaceTrack", "RaceFlow", "RacePickup", "RaceDifficulty"] },
     { "paths": ["GymChaos/Assets/Scripts/GymPolice*.cs", "GymChaos/Assets/Scripts/EnemyFighter.Police.cs"],
       "verifiers": ["Police"] },
     { "paths": ["GymChaos/Assets/Scripts/EnemyFighter*.cs", "GymChaos/Assets/Scripts/EnemyMeshHitboxRig.cs"],

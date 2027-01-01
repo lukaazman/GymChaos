@@ -12,7 +12,6 @@ public sealed class GymTutorialDirector : MonoBehaviour
     public const float SpawnDistanceFromDoor = 6f;
     public const float WalkDistance = 6f;
     public const float LookDegrees = 120f;
-    public const float SignDistance = 5f;
 
     private GymExperienceService service;
     private PlayerMovement player;
@@ -24,8 +23,6 @@ public sealed class GymTutorialDirector : MonoBehaviour
     private float yawSeen;
     private float lastYaw;
     private Vector3 walkStart;
-    private bool wasActive;
-    private bool completionAnnounced;
 
     public static GymTutorialDirector Instance { get; private set; }
 
@@ -34,10 +31,9 @@ public sealed class GymTutorialDirector : MonoBehaviour
 
     public int Step => State != null ? State.tutorialStep : 0;
 
-    // The lesson is a local, solo thing: a co-op room leaves both players alone,
-    // and the race HUD owns the screen while a race runs.
+    // The lesson is a local, solo thing: a co-op room leaves both players alone.
     public bool Active => GymArenaBootstrap.IsGameplayStarted && IsActive(State) &&
-        !GymNetSession.InRoom && !GymRaceDirector.IsRaceActive;
+        !GymNetSession.InRoom;
     public bool ShowGuidance => Active && player != null &&
         !player.IsDead && !player.IsExercising && !player.IsCinematicLocked &&
         !PlayerMovement.PointerOwnedByInterface && !GymDialogueDirector.IsDialogueActive &&
@@ -79,7 +75,7 @@ public sealed class GymTutorialDirector : MonoBehaviour
         {
             return;
         }
-        if (state.tutorialStep == 0 && state.totalExperience == 0 && state.raceStarts == 0)
+        if (state.tutorialStep == 0 && state.totalExperience == 0)
         {
             state.tutorialStep = 1;
         }
@@ -97,23 +93,6 @@ public sealed class GymTutorialDirector : MonoBehaviour
         state.tutorialStep = GymTutorialSteps.Done;
     }
 
-    /// <summary>True while the easy tutorial race is the thing the player is on.</summary>
-    public static bool TutorialRacePendingFor(GymProgressionState state) =>
-        state != null && !state.tutorialRaceDone && state.tutorialStep == GymTutorialSteps.RaceStep;
-
-    public static void MarkTutorialRaceFinished(GymProgressionState state)
-    {
-        if (state == null)
-        {
-            return;
-        }
-        state.tutorialRaceDone = true;
-        if (state.tutorialStep == GymTutorialSteps.RaceStep)
-        {
-            state.tutorialStep = GymTutorialSteps.Done;
-        }
-    }
-
     /// <summary>
     /// Advances only when the signal belongs to the current step: a stray
     /// signal from elsewhere must never skip a lesson.
@@ -126,10 +105,6 @@ public sealed class GymTutorialDirector : MonoBehaviour
         }
         GymTutorialStep step = GymTutorialSteps.Get(state.tutorialStep);
         if (step.Signal != signal)
-        {
-            return false;
-        }
-        if (state.tutorialStep == GymTutorialSteps.RaceStep && !state.tutorialRaceDone)
         {
             return false;
         }
@@ -161,20 +136,8 @@ public sealed class GymTutorialDirector : MonoBehaviour
         {
             if (marker != null) marker.Hide();
             HasTarget = false;
-            // A finished tutorial race ends the chain outside the step poller; the
-            // card still has to appear, but only for someone who was in the lesson.
-            // Only a finished race earns the card: a skip must not pop it up.
-            if (wasActive && !completionAnnounced && State.tutorialRaceDone &&
-                State.tutorialStep >= GymTutorialSteps.Done)
-            {
-                completionAnnounced = true;
-                GymProgressionJournal.CompletionPending = true;
-                GymHud.Active?.PushNotice("TUTORIAL COMPLETE  —  the gym is yours.", 5f, 2);
-                Debug.Log("GYMCHAOS_TUTORIAL_COMPLETE", this);
-            }
             return;
         }
-        wasActive = true;
 
         GymTutorialStep step = Current;
         if (announcedStep != Step)
@@ -291,26 +254,6 @@ public sealed class GymTutorialDirector : MonoBehaviour
                 if (State.dailyProgress != null && State.dailyProgress[1] > 0)
                 {
                     Complete(GymTutorialSignal.MetBodybuilder);
-                }
-                break;
-            }
-            case GymTutorialSignal.ReachedRaceSign:
-            {
-                GymRaceSign sign = GymRaceSign.Instance;
-                Vector3 signPoint = sign != null ? sign.StandPoint : Vector3.zero;
-                bool atSign = sign != null && FlatDistance(player.transform.position, signPoint) < SignDistance;
-                bool racing = GymRaceDirector.Instance != null && GymRaceDirector.Instance.RaceActive;
-                if (atSign || racing)
-                {
-                    Complete(GymTutorialSignal.ReachedRaceSign);
-                }
-                break;
-            }
-            case GymTutorialSignal.RaceFinished:
-            {
-                if (State.tutorialRaceDone)
-                {
-                    Complete(GymTutorialSignal.RaceFinished);
                 }
                 break;
             }
@@ -510,18 +453,6 @@ public sealed class GymTutorialDirector : MonoBehaviour
                     return true;
                 }
                 point = best.transform.position;
-                return true;
-            }
-            case GymTutorialTarget.RaceSign:
-            {
-                GymRaceSign sign = GymRaceSign.Instance;
-                if (sign == null)
-                {
-                    return false;
-                }
-                // The stand point is the spot in front of the board, not the
-                // board's own pivot (which sits on the sign post's foot).
-                point = sign.StandPoint;
                 return true;
             }
             default:

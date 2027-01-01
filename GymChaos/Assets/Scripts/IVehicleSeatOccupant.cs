@@ -5,8 +5,7 @@ using UnityEngine;
 /// Whoever sits in a car seat (<see cref="GymVehicleDriverSeat"/>): the actor
 /// root the seat parks on its anchor, the body rig it measures, the two car
 /// clips (vehicle_driving, vehicle_exit) and the walk it hands over to.
-/// EnemyFighter (visitors, the police officer) and PlayerVehicleOccupant (the
-/// player in the race buggy) implement it.
+/// EnemyFighter (visitors, the police officer) implements it.
 /// </summary>
 public interface IVehicleSeatOccupant
 {

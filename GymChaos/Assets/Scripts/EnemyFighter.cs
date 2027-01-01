@@ -657,11 +657,7 @@ public partial class EnemyFighter : MonoBehaviour
         }
         if (visitorVehicleRideAnchor != null && !isDead)
         {
-            if (raceFlight)
-            {
-                TickRaceFlight();
-            }
-            Vector3 ridePosition = visitorVehicleRideAnchor.position + RaceFlightLift;
+            Vector3 ridePosition = visitorVehicleRideAnchor.position;
             Quaternion rideRotation = visitorVehicleRideAnchor.rotation;
             if (body != null)
             {
@@ -677,7 +673,7 @@ public partial class EnemyFighter : MonoBehaviour
             if (!visitorVehicleSeated)
             {
                 SetAnimatedMovement(false);
-                externalBodyAnimator?.SetFlying(raceFlight && gokuFlightState != GokuFlightState.Grounded);
+                externalBodyAnimator?.SetFlying(false);
             }
             return;
         }
@@ -1221,7 +1217,7 @@ public partial class EnemyFighter : MonoBehaviour
             // per physics step, or the rider lags behind: the cloud moves
             // 48 m/s and Goku trailed it by over a metre.
             transform.SetPositionAndRotation(
-                visitorVehicleRideAnchor.position + RaceFlightLift, visitorVehicleRideAnchor.rotation);
+                visitorVehicleRideAnchor.position, visitorVehicleRideAnchor.rotation);
             if (body != null)
             {
                 body.position = transform.position;

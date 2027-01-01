@@ -468,12 +468,12 @@ public static class GymChaosRoadBarrierVerifier
             // A car the guest never had: the host's stand-in, without a collider.
             float y = bus.transform.position.y;
             UnityEngine.Object.Destroy(bus.gameObject);
-            bus = GymVisitorVehicle.CreateRaceVisual(BodybuilderIdentity.Arnold,
+            bus = GymVisitorVehicle.CreateStandInVisual(BodybuilderIdentity.Arnold,
                 new Vector3(lineX - 20f, y, centreZ - GymOutdoorBuilder.TrafficLaneOffset),
                 Quaternion.LookRotation(Vector3.right));
             Step(6);
         }
-        else if (step == 6 && bus.RaceVisualReady && Now - stepStarted > 6d)
+        else if (step == 6 && bus.StandInReady && Now - stepStarted > 6d)
         {
             Require(AllClosed(), "Barrier is not closed before the guest's stand-in car.");
             bodies.Clear();

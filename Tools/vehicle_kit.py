@@ -2,8 +2,7 @@
 
 Each ``Tools/build_vehicle_<id>.py`` describes one car as a spec dict plus a
 ``details(k)`` callback and calls :func:`run`. The kit builds the parts the
-game already reads (see Tools/build_player_race_car.py for the same
-contract):
+game already reads:
 
   * ``Body__Shell``: faceted body loft with wheel arches cut out and the cabin
     top open, solidified so the tub has an inside;

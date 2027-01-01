@@ -89,9 +89,9 @@ public sealed class GymExperienceService : MonoBehaviour
     public bool IsLockerMenuOpen => lockerMenuOpen;
     public bool IsBlockingPlayerInput => lockerMenuOpen || GymProteinShopUI.IsOpen || GymDealerShopUI.IsOpen ||
         (levelChoiceVisible && !SkillChoiceDeferred);
-    /// <summary>A stat choice waits while a fight, dialogue or race runs.</summary>
+    /// <summary>A stat choice waits while a fight or dialogue runs.</summary>
     public static bool SkillChoiceDeferred =>
-        EnemyFighter.IsFightActive || GymDialogueDirector.IsDialogueActive || GymRaceDirector.IsRaceActive;
+        EnemyFighter.IsFightActive || GymDialogueDirector.IsDialogueActive;
     public int Level => state != null ? state.level : 1;
     public int Experience => state != null ? state.experience : 0;
     public int SkillPoints => state != null ? state.skillPoints : 0;
@@ -202,7 +202,7 @@ public sealed class GymExperienceService : MonoBehaviour
             : new GymProgressionState();
         state.Normalize();
         GymTutorialDirector.ArmForNewSave(state,
-            saved == null || (state.totalExperience == 0 && state.raceStarts == 0 && state.gymDay <= 1));
+            saved == null || (state.totalExperience == 0 && state.gymDay <= 1));
         if (startNewDay)
         {
             state.gymDay = Mathf.Max(1, state.gymDay + 1);

@@ -52,7 +52,6 @@ public sealed class GymRemoteAvatar : MonoBehaviour
     private static AnimationClip throwHardClip;
     private static AnimationClip jumpClip;
     private static AnimationClip crouchClip;
-    private static AnimationClip drivingClip;
     private static bool clipsLoaded;
     private const float PunchSeconds = 0.46f;
     private const float ThrowSeconds = 0.68f;
@@ -470,7 +469,6 @@ public sealed class GymRemoteAvatar : MonoBehaviour
             else if (throwHardClip == null && Matches(clip, "throw_object_hard")) throwHardClip = clip;
             else if (jumpClip == null && Matches(clip, "jumping")) jumpClip = clip;
             else if (crouchClip == null && Matches(clip, "crouched_walking")) crouchClip = clip;
-            else if (drivingClip == null && Matches(clip, "vehicle_driving")) drivingClip = clip;
         }
     }
 
@@ -610,8 +608,8 @@ public sealed class GymRemoteAvatar : MonoBehaviour
             return true;
         }
         actionShown = action;
-        // Driving and crouching loop; a still crouch holds its first frame.
-        if (action == GymNetAction.Driving || moving) walkPhase += Time.deltaTime;
+        // Crouching loops; a still crouch holds its first frame.
+        if (moving) walkPhase += Time.deltaTime;
         GymClipSampler.Sample(clip, model, Mathf.Repeat(walkPhase, length));
         return true;
     }
@@ -626,7 +624,6 @@ public sealed class GymRemoteAvatar : MonoBehaviour
             case GymNetAction.ThrowHard: return throwHardClip;
             case GymNetAction.Jump: return jumpClip;
             case GymNetAction.Crouch: return crouchClip;
-            case GymNetAction.Driving: return drivingClip;
             default: return null;
         }
     }

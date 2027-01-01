@@ -5,7 +5,7 @@ using UnityEngine;
 public static class GymNetAction
 {
     public const int None = 0, PunchLeft = 1, PunchRight = 2, ThrowLight = 3, ThrowHard = 4,
-        Jump = 5, Crouch = 6, Driving = 7;
+        Jump = 5, Crouch = 6;
 }
 
 /// <summary>One player's pose on the wire (about 12 per second).</summary>

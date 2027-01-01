@@ -58,7 +58,7 @@ public static class GymChaosFixerVerifier
     {
         if (change == PlayModeStateChange.EnteredPlayMode)
         {
-            started = EditorApplication.timeSinceStartup;
+            started = Time.timeAsDouble;
             waitUntil = 0d;
             savedMaximumDeltaTime = Time.maximumDeltaTime;
             Time.maximumDeltaTime = 1f / 30f;
@@ -79,9 +79,10 @@ public static class GymChaosFixerVerifier
         AudioListener.pause = true;
         try
         {
-            if (EditorApplication.timeSinceStartup - started > 480d)
+            // Every wait and limit here runs on game time: slow frames slow the game, not the wall clock.
+            if (Time.timeAsDouble - started > 480d)
                 throw new InvalidOperationException("Fixer verification timed out.");
-            if (EditorApplication.timeSinceStartup < waitUntil) return;
+            if (Time.timeAsDouble < waitUntil) return;
             if (!script.MoveNext())
             {
                 script = null;
@@ -90,7 +91,7 @@ public static class GymChaosFixerVerifier
                 return;
             }
             if (script.Current is float seconds)
-                waitUntil = EditorApplication.timeSinceStartup + seconds;
+                waitUntil = Time.timeAsDouble + seconds;
         }
         catch (Exception exception)
         {
@@ -108,10 +109,10 @@ public static class GymChaosFixerVerifier
 
     private static IEnumerable Until(Func<bool> condition, double timeoutSeconds, string what)
     {
-        double deadline = EditorApplication.timeSinceStartup + timeoutSeconds;
+        double deadline = Time.timeAsDouble + timeoutSeconds;
         while (!condition())
         {
-            if (EditorApplication.timeSinceStartup > deadline)
+            if (Time.timeAsDouble > deadline)
                 throw new InvalidOperationException("Timed out waiting for " + what);
             yield return null;
         }
@@ -188,17 +189,15 @@ public static class GymChaosFixerVerifier
                      90d, "the police officer answering Ronnie's death")) yield return step;
         EnemyFighter officer = GymPoliceDirector.LastOfficer;
         yield return 0.5f;
-        // Racing is blocked only while the police are angry: a live officer counts, a dead one does not.
-        Require(GymPoliceDirector.IsPoliceThreat, "a live officer is not a police threat");
         Kill(officer, player);
         foreach (object step in Until(() => member.IsSettledCorpse && ronnie.IsSettledCorpse &&
                      officer.IsSettledCorpse, 20d, "corpses to settle")) yield return step;
-        Require(!GymPoliceDirector.IsPoliceThreat, "Ronnie and the officer are dead and the police still block a race");
         yield return 3f;
         fixers.ScanNowForVerification();
         int issueCount = fixers.CurrentIssues.Count;
         Require(issueCount >= StagedIssues,
             $"Expected mirror, prop and three corpses as issues, got {issueCount}: {DescribeIssues(fixers)}");
+        Require(ListsItem(fixers, movedItem), $"The moved prop {movedItem.name} is not listed: {DescribeIssues(fixers)}");
         Debug.Log($"GYMCHAOS_FIXER_VERIFY_ISSUES count={issueCount} {DescribeIssues(fixers)}");
 
         // --- not before five days -------------------------------------
@@ -477,6 +476,13 @@ public static class GymChaosFixerVerifier
             }
         }
         return best;
+    }
+
+    private static bool ListsItem(GymFixerDirector fixers, PickupItem item)
+    {
+        foreach (FixerIssue issue in fixers.CurrentIssues)
+            if (issue.Item == item) return true;
+        return false;
     }
 
     private static string DescribeIssues(GymFixerDirector fixers)
